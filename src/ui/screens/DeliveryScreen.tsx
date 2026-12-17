@@ -149,6 +149,16 @@ export function DeliveryScreen() {
     <div className="ss ss-body">
       <GoalLine />
       <CaronaShare />
+      <button className="ss-btn go" style={{ width: '100%' }} disabled={planning} onClick={async () => {
+        setPlanning(true); setPlanMessage('Pegando sua localização e calculando a rota de onde você está…');
+        try {
+          const pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 10000, enableHighAccuracy: true }));
+          await optimizeRoute(() => {}, undefined, { lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'Onde estou agora' });
+          setPlanMessage('Rota calculada de onde você está. As sacolas continuam as da sua montagem.');
+        } catch (e) { setPlanMessage('Não consegui calcular agora: ' + (e as Error).message + ' A ordem atual foi mantida.'); }
+        finally { setPlanning(false); }
+      }}>{planning ? 'Calculando…' : 'Calcular rota de onde estou'}</button>
+      {planMessage && <div className="info" role="status">{planMessage}</div>}
       <div className="ss-topline">
         <span>Parada <b>{pos}</b> de {all.length}</span>
         <span>{donePk}/{totalPk} pacotes</span>
