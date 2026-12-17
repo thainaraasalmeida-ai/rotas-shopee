@@ -2,7 +2,6 @@ import { effectiveAddress } from '../domain/address';
 import { colorOf } from '../domain/colors';
 import { shortLabel } from '../domain/packages';
 import { wazeLink } from '../integrations/waze';
-import mqtt from 'mqtt';
 import { currentStopId, isPending, orderedStops, pendingVisits, physicalBag, type Session } from '../store/store';
 
 /**
@@ -122,51 +121,66 @@ export function buildSnapshot(s: Session, ended = false): CaronaSnapshot {
   };
 }
 
-const BROKERS = [
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://test.mosquitto.org:8081/mqtt',
-  'wss://mqtt.eclipseprojects.io:443/mqtt',
-  'wss://broker.hivemq.com:8884/mqtt',
+// Servidores publicos do mesmo sistema de mensagens. Publicamos em todos e
+// assinamos todos: se um cair, outro entrega. O conteudo vai cifrado.
+const SERVERS = [
+  'https://ntfy.envs.net',
+  'https://ntfy.tedomum.fr',
+  'https://ntfy.adminforge.de',
+  'https://ntfy.jae.fi',
+  'https://ntfy.hostux.net',
 ];
-const mqttTopic = (topic: string) => `shosho-carona/${topic}`;
 
-function publishTo(broker: string, topic: string, body: string): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const client = mqtt.connect(broker, { connectTimeout: 6000, reconnectPeriod: 0, clean: true });
-    const timeout = setTimeout(() => { client.end(true); reject(new Error('tempo esgotado ao publicar')); }, 8000);
-    const done = (fn: () => void) => { clearTimeout(timeout); fn(); };
-    client.once('error', (e) => { client.end(true); done(() => reject(e)); });
-    client.once('connect', () => {
-      client.publish(mqttTopic(topic), body, { qos: 1, retain: true }, (err) => {
-        client.end(true);
-        if (err) done(() => reject(err)); else done(resolve);
-      });
-    });
+async function publishTo(server: string, topic: string, body: string): Promise<void> {
+  const res = await fetch(`${server}/${topic}`, {
+    method: 'POST',
+    body,
+    headers: { Priority: 'min', Cache: 'yes' },
+    signal: AbortSignal.timeout(8000),
   });
+  if (!res.ok) throw new Error(`${server} ${res.status}`);
 }
 
 export async function publishSnapshot(share: CaronaShare, snapshot: CaronaSnapshot): Promise<void> {
   const body = await encryptSnapshot(snapshot, share.key);
-  const results = await Promise.allSettled(BROKERS.map((b) => publishTo(b, share.topic, body)));
+  const results = await Promise.allSettled(SERVERS.map((s) => publishTo(s, share.topic, body)));
   if (!results.some((r) => r.status === 'fulfilled')) throw new Error('nenhum canal respondeu');
 }
 
-/** Assina as atualizações em todos os canais; devolve a função de cancelar. */
+/** Assina as atualizações em todos os servidores; devolve a função de cancelar. */
 export function subscribeSnapshots(topic: string, key: string, onSnapshot: (s: CaronaSnapshot) => void, onError: () => void): () => void {
   let closed = false;
   let lastAt = 0;
-  let errors = 0;
-  const clients = BROKERS.map((broker) => {
-    const client = mqtt.connect(broker, { connectTimeout: 6000, reconnectPeriod: 3000, clean: true });
-    client.on('connect', () => client.subscribe(mqttTopic(topic), { qos: 1 }));
-    client.on('message', async (_t, payload) => {
+  const handle = async (text: string) => {
+    try {
+      const snap = await decryptSnapshot(text, key);
+      if (!closed && snap.at > lastAt) { lastAt = snap.at; onSnapshot(snap); }
+    } catch { /* mensagem de outra origem ou chave errada: ignora */ }
+  };
+  const pollOne = async (server: string) => {
+    const res = await fetch(`${server}/${topic}/json?poll=1&since=12h`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(String(res.status));
+    const lines = (await res.text()).split('\n').filter(Boolean);
+    for (const line of lines) {
+      const msg = JSON.parse(line) as { event?: string; message?: string };
+      if (msg.event === 'message' && msg.message) await handle(msg.message);
+    }
+  };
+  const pollAll = async () => {
+    const results = await Promise.allSettled(SERVERS.map(pollOne));
+    if (!closed && !results.some((r) => r.status === 'fulfilled')) onError();
+  };
+  void pollAll();
+  const streams = SERVERS.map((server) => {
+    const es = new EventSource(`${server}/${topic}/sse`);
+    es.onmessage = (e) => {
       try {
-        const snap = await decryptSnapshot(payload.toString(), key);
-        if (!closed && snap.at > lastAt) { lastAt = snap.at; onSnapshot(snap); }
-      } catch { /* mensagem de outra origem ou chave errada: ignora */ }
-    });
-    client.on('error', () => { errors += 1; if (!closed && errors >= BROKERS.length) onError(); });
-    return client;
+        const msg = JSON.parse(e.data) as { event?: string; message?: string };
+        if (msg.event === 'message' && msg.message) void handle(msg.message);
+      } catch { /* ignora */ }
+    };
+    return es;
   });
-  return () => { closed = true; clients.forEach((c) => c.end(true)); };
+  const timer = window.setInterval(() => { void pollAll(); }, 10000);
+  return () => { closed = true; streams.forEach((es) => es.close()); window.clearInterval(timer); };
 }
