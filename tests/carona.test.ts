@@ -60,3 +60,13 @@ it('voltar para a montagem restaura ordem e sacolas da sequencia', () => {
   expect(s.plan.order).toEqual(s.importedOrder);
   expect(s.montagemOrder).toBe(true);
 });
+
+it('pacotes do comeco da sequencia ficam na sacola 1', async () => {
+  const { physicalBag } = await import('../src/store/store');
+  const rows = [header, ...Array.from({ length: 126 }, (_, i) => [String(i + 1), 'BR' + (3000 + i), `Rua Sequencia ${i + 1}, ${10 + i}`, 'Ipatinga'])];
+  useStore.getState().loadImport(parseSheetRows(rows, 'exemplo'));
+  const s = useStore.getState().session!;
+  expect(physicalBag(s, s.importedOrder[0])?.index).toBe(1);
+  expect(physicalBag(s, s.importedOrder[3])?.index).toBe(1);
+  expect(physicalBag(s, s.importedOrder[58])?.index).toBeGreaterThan(1);
+});

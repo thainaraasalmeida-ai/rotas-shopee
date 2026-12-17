@@ -175,17 +175,7 @@ export const useStore = create<State>()(
         if (!s) return;
         const known = new Set(Object.keys(s.stops));
         const order = [...(s.importedOrder ?? []).filter((id) => known.has(id)), ...Object.keys(s.stops).filter((id) => !(s.importedOrder ?? []).includes(id))];
-        // Grupos recortados na ordem da montagem, com os mesmos tamanhos de sacola.
-        const sizes = [...s.plan.groups].sort((a, b) => a.index - b.index).filter((g) => !g.special).map((g) => g.stopIds.length);
-        const specialIds = new Set(Object.keys(s.specials ?? {}));
-        const ordinary = order.filter((id) => !specialIds.has(id));
-        let at = 0;
-        const groups = sizes.map((size, i) => {
-          const stopIds = ordinary.slice(at, at + size);
-          at += size;
-          return { index: i + 1, colorKey: s.plan.groups[i]?.colorKey ?? 'azul', stopIds };
-        }).filter((g) => g.stopIds.length);
-        if (at < ordinary.length) groups.push({ index: groups.length + 1, colorKey: 'azul', stopIds: ordinary.slice(at) });
+        const groups = montagemGroups(s);
         const withSpecials = regroup(order, groups, s.specials ?? {});
         set({ session: { ...s, montagemOrder: true, cursor: undefined, detour: undefined, plan: { ...s.plan, method: 'importado', order, groups: withSpecials, stale: false, notes: ['Ordem da montagem das sacolas, na sequência da Shopee.'] } } });
       },
@@ -478,21 +468,20 @@ export function collectionSuggestions(s: Session, learned: Record<string, { labe
 }
 
 
-/** Sacola pela montagem na sequencia importada, com os tamanhos dos grupos atuais. */
+/** Grupos da montagem: corte original da sequencia importada, equilibrando pacotes. */
+export function montagemGroups(s: Session) {
+  const specialIds = new Set(Object.keys(s.specials ?? {}));
+  const ordinary = (s.importedOrder ?? []).filter((id) => s.stops[id] && !specialIds.has(id)).map((id) => s.stops[id]);
+  const k = Math.max(1, s.plan.groups.filter((g) => !g.special).length || 9);
+  return importedPlan(ordinary, [], k).groups;
+}
+
+/** Sacola pela montagem na sequencia importada. */
 export function sequenceBag(s: Session, stopId: string): { index: number; colorKey: string; special?: string; loaded: boolean } | undefined {
-  const groups = [...s.plan.groups].sort((a, b) => a.index - b.index);
-  const special = groups.find((g) => g.special && g.stopIds.includes(stopId));
+  const special = s.plan.groups.find((g) => g.special && g.stopIds.includes(stopId));
   if (special) return { index: special.index, colorKey: special.colorKey, special: special.special, loaded: false };
-  const specialIds = new Set(groups.filter((g) => g.special).flatMap((g) => g.stopIds));
-  const ordinary = (s.importedOrder ?? []).filter((id) => s.stops[id] && !specialIds.has(id));
-  const pos = ordinary.indexOf(stopId);
-  if (pos < 0) return undefined;
-  let start = 0;
-  for (const g of groups.filter((x) => !x.special)) {
-    if (pos < start + g.stopIds.length) return { index: g.index, colorKey: g.colorKey, loaded: false };
-    start += g.stopIds.length;
-  }
-  return undefined;
+  const g = montagemGroups(s).find((x) => x.stopIds.includes(stopId));
+  return g ? { index: g.index, colorKey: g.colorKey, loaded: false } : undefined;
 }
 
 /** Sacola física: a registrada em "Carreguei o carro"; antes disso, a sacola planejada. */
