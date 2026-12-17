@@ -129,12 +129,14 @@ export async function publishSnapshot(share: CaronaShare, snapshot: CaronaSnapsh
   const body = await encryptSnapshot(snapshot, share.key);
   await new Promise<void>((resolve, reject) => {
     const client = mqtt.connect(BROKER, { connectTimeout: 8000, reconnectPeriod: 0, clean: true });
-    const fail = (e: Error) => { client.end(true); reject(e); };
+    const timeout = setTimeout(() => { client.end(true); reject(new Error('tempo esgotado ao publicar')); }, 10000);
+    const done = (fn: () => void) => { clearTimeout(timeout); fn(); };
+    const fail = (e: Error) => { client.end(true); done(() => reject(e)); };
     client.once('error', fail);
     client.once('connect', () => {
       client.publish(mqttTopic(share.topic), body, { qos: 1, retain: true }, (err) => {
         client.end(true);
-        if (err) reject(err); else resolve();
+        if (err) done(() => reject(err)); else done(resolve);
       });
     });
   });
