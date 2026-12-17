@@ -11,6 +11,8 @@ import { NearbyScreen } from './ui/screens/NearbyScreen';
 import { RouteScreen } from './ui/screens/RouteScreen';
 import { SortScreen } from './ui/screens/SortScreen';
 import { Icon, type IconName } from './ui/components/Icon';
+import { parseShareHash } from './services/carona';
+import { NavigatorScreen } from './ui/screens/NavigatorScreen';
 
 type Tab = 'importar' | 'separar' | 'entregar' | 'perto' | 'ler' | 'rota' | 'relatorio';
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -29,6 +31,18 @@ function readHash(): Tab | null {
 }
 
 export default function App() {
+  const carona = parseShareHash(location.hash);
+  if (carona) {
+    return (
+      <div className="app">
+        <header className="top">
+          <b className="wordmark"><span className="brand-icon"><Icon name="nav" size={20}/></span>Sho<span>Sho</span></b>
+          <span className="city">Navegando com a Thai</span>
+        </header>
+        <main><NavigatorScreen topic={carona.topic} keyValue={carona.key} /></main>
+      </div>
+    );
+  }
   const session = useStore((s) => s.session);
   const [tab, setTab] = useState<Tab>(() => readHash() ?? (session ? 'entregar' : 'importar'));
   const [saved,setSaved] = useState('');

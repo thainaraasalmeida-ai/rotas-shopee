@@ -10,6 +10,7 @@ import { googleMapsLink, wazeLink } from '../../integrations/waze';
 import { currentStopId, physicalBag, plannedStopId, groupOfStop, isPending, nextStopId, orderedStops, pendingVisits, useStore } from '../../store/store';
 import '../shosho/shosho.css';
 import { GoalLine } from '../components/GoalLine';
+import { CaronaShare } from '../components/CaronaShare';
 import { Chips, Modal } from '../components/common';
 import { geoText, StopEditor } from '../components/StopEditor';
 import { LabelCheck } from '../components/LabelCheck';
@@ -147,6 +148,7 @@ export function DeliveryScreen() {
   return (
     <div className="ss ss-body">
       <GoalLine />
+      <CaronaShare />
       <div className="ss-topline">
         <span>Parada <b>{pos}</b> de {all.length}</span>
         <span>{donePk}/{totalPk} pacotes</span>
