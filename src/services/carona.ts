@@ -2,6 +2,7 @@ import { effectiveAddress } from '../domain/address';
 import { colorOf } from '../domain/colors';
 import { shortLabel } from '../domain/packages';
 import { wazeLink } from '../integrations/waze';
+import mqtt from 'mqtt';
 import { currentStopId, isPending, orderedStops, pendingVisits, physicalBag, type Session } from '../store/store';
 
 /**
@@ -121,46 +122,37 @@ export function buildSnapshot(s: Session, ended = false): CaronaSnapshot {
   };
 }
 
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+const mqttTopic = (topic: string) => `shosho-carona/${topic}`;
+
 export async function publishSnapshot(share: CaronaShare, snapshot: CaronaSnapshot): Promise<void> {
   const body = await encryptSnapshot(snapshot, share.key);
-  const res = await fetch(`https://ntfy.sh/${share.topic}`, {
-    method: 'POST',
-    body,
-    headers: { Priority: 'min', Cache: 'yes' },
+  await new Promise<void>((resolve, reject) => {
+    const client = mqtt.connect(BROKER, { connectTimeout: 8000, reconnectPeriod: 0, clean: true });
+    const fail = (e: Error) => { client.end(true); reject(e); };
+    client.once('error', fail);
+    client.once('connect', () => {
+      client.publish(mqttTopic(share.topic), body, { qos: 1, retain: true }, (err) => {
+        client.end(true);
+        if (err) reject(err); else resolve();
+      });
+    });
   });
-  if (!res.ok) throw new Error(`ntfy ${res.status}`);
 }
 
 /** Assina as atualizações; devolve a função de cancelar. */
 export function subscribeSnapshots(topic: string, key: string, onSnapshot: (s: CaronaSnapshot) => void, onError: () => void): () => void {
   let closed = false;
   let lastAt = 0;
-  const handle = async (text: string) => {
+  const client = mqtt.connect(BROKER, { connectTimeout: 8000, reconnectPeriod: 3000, clean: true });
+  client.on('connect', () => client.subscribe(mqttTopic(topic), { qos: 1 }, (err) => { if (err && !closed) onError(); }));
+  client.on('message', async (_t, payload) => {
     try {
-      const snap = await decryptSnapshot(text, key);
+      const snap = await decryptSnapshot(payload.toString(), key);
       if (!closed && snap.at >= lastAt) { lastAt = snap.at; onSnapshot(snap); }
     } catch { /* mensagem de outra origem ou chave errada: ignora */ }
-  };
-  const poll = async () => {
-    try {
-      const res = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=12h`);
-      if (!res.ok) throw new Error(String(res.status));
-      const lines = (await res.text()).split('\n').filter(Boolean);
-      for (const line of lines) {
-        const msg = JSON.parse(line) as { event?: string; message?: string };
-        if (msg.event === 'message' && msg.message) await handle(msg.message);
-      }
-    } catch { if (!closed) onError(); }
-  };
-  void poll();
-  const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
-  es.onmessage = (e) => {
-    try {
-      const msg = JSON.parse(e.data) as { event?: string; message?: string };
-      if (msg.event === 'message' && msg.message) void handle(msg.message);
-    } catch { /* ignora */ }
-  };
-  es.onerror = () => { if (!closed) onError(); };
-  const timer = window.setInterval(() => { void poll(); }, 30000);
-  return () => { closed = true; es.close(); window.clearInterval(timer); };
+  });
+  client.on('error', () => { if (!closed) onError(); });
+  client.on('offline', () => { if (!closed) onError(); });
+  return () => { closed = true; client.end(true); };
 }
