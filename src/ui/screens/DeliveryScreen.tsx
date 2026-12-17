@@ -1,3 +1,4 @@
+import { ShareOrder } from '../components/ShareOrder';
 import { around, dayReport } from '../../audit/day';
 import { useState } from 'react';
 import { auditLeaving, type AuditAlert } from '../../audit/audit';
@@ -258,6 +259,7 @@ export function DeliveryScreen() {
           <div className="ss-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Sequência completa">
             <div className="ss-sheet-h"><b>Sequência completa</b><button onClick={() => setSeqOpen(false)}>Voltar à parada atual</button></div>
             <div className="ss-sheet-list">
+              <ShareOrder s={session}/>
               {all.map((st, i) => (
                 <div key={st.id} className={`ss-seq ${st.id === cur.id ? 'cur' : ''} ${!isPending(st) ? 'done' : ''}`}>
                   <span className="n">{i + 1}</span>

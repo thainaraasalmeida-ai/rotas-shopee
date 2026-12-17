@@ -1,3 +1,4 @@
+import { ShareOrder } from '../components/ShareOrder';
 import { FastLoad } from '../components/FastLoad';
 import { useMemo, useState } from 'react';
 import { effectiveAddress, formatAddress } from '../../domain/address';
@@ -14,7 +15,7 @@ export function SortScreen() {
   const session=useStore(s=>s.session)!;
   const [mode,setMode]=useState<'car'|'scan'>('car');
   const ready = canPrepareBags(session);
-  return <div className="screen loading-screen"><h2>Carregar o carro</h2>
+  return <div className="screen loading-screen"><h2>Carregar o carro</h2>{ready&&<ShareOrder s={session}/>}
     <div className="load-switch"><button aria-pressed={mode==='car'} onClick={()=>setMode('car')}>Por sacola</button>
       <button aria-pressed={mode==='scan'} onClick={()=>setMode('scan')}>Ler etiqueta</button></div>
     {mode==='scan' ? <ScanSort/> : ready ? <>{!session.shift?.departedAt && <FastLoad s={session}/>}<CarLoading session={session}/><details className="ss-more" style={{marginTop:12}}><summary>Buscar pacote e pontos de coleta</summary><BagsList/></details></> : <div className="stack">

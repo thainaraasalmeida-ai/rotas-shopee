@@ -1,3 +1,4 @@
+import { ShareOrder } from '../components/ShareOrder';
 import { dayReport } from '../../audit/day';
 import { autoBackupText, backupText } from '../../store/persistence';
 import { shiftTimes } from '../components/GoalLine';
@@ -54,6 +55,7 @@ export function ReportScreen() {
   return (
     <div className="screen">
       <h2>Resumo da rota</h2><section className="box stack">{dayReport(s).map(line=><div key={line}>{line}</div>)}</section>
+      <ShareOrder s={s}/>
       {(() => { const t = shiftTimes(session!); const closedNoDelivery = pk.filter(p => p.shopeeClosed && p.status !== 'delivered').length; return <div className="box small">
         <div>Organização do carro: <b>{t.organizacao ?? '—'}</b> · Saída: <b>{t.saida ?? '—'}</b> · Meta: <b>{t.meta ?? '—'}</b></div>
         <div>Período de entregas: <b>{t.entregas ?? '—'}</b>{t.ultima ? ` (última às ${t.ultima})` : ''} · Retorno para casa: <b>{t.retorno ?? '—'}</b></div>

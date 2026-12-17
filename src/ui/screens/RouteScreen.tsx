@@ -1,3 +1,4 @@
+import { ShareOrder } from '../components/ShareOrder';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { effectiveAddress, formatAddress } from '../../domain/address';
 import { colorOf, groupColorKey } from '../../domain/colors';
@@ -117,6 +118,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
         <button className="ss-btn go" disabled={!!progress} onClick={() => run('build')}>Calcular rota e montar sacolas</button>
       </div> : null}
       <h2>Seu trajeto</h2>
+      <ShareOrder s={s}/>
       <MethodBanner method={s.plan.method} stale={s.plan.stale} />
       <div className="stats">
         <div><big>{located.length}/{stops.length}</big>localizadas</div>
