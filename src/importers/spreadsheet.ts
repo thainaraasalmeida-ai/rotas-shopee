@@ -168,8 +168,11 @@ export function parseSheetRows(rows: unknown[][], fileName: string, override?: {
     const labelCell = cell(row, mapping.label);
     const tracking = cell(row, mapping.tracking);
     // Números soltos ("105 +1") viram "#105 +1"; o "+1" continua sendo pacote adicional sem número.
-    const asTokens = /^[\s#+\d,;]+$/.test(labelCell) ? labelCell.replace(/(^|[\s,;])(\d{1,5})(?=$|[\s,;])/g, '$1#$2') : '';
+    const asTokens = /^[\s#+\d,;]+$/.test(labelCell) ? labelCell.replace(/([#+])\s+(?=\d)/g, '$1').replace(/(^|[\s,;])(\d{1,5})(?=$|[+\s,;])/g, '$1#$2') : '';
     const tokens = parseLabelTokens(asTokens);
+    if (asTokens && ((asTokens.match(/\+/g) ?? []).length !== tokens.filter(t => t.kind === 'extra').length || tokens.some(t => t.kind === 'extra' && !t.value))) {
+      issues.push({ level: 'erro', message: `Linha ${r+1}: confira os adicionais de ${labelCell}.` });
+    }
     let pkgs: Package[];
     if (tokens.length) pkgs = tokensToPackages(tokens, `${stop.id}-r${r}`);
     else if (mapping.label !== undefined && /^[\s\-–—_.]*$/.test(labelCell)) {
@@ -177,14 +180,19 @@ export function parseSheetRows(rows: unknown[][], fileName: string, override?: {
       pkgs = tokensToPackages([{ kind: 'extra', value: 1 }], `${stop.id}-r${r}`);
       noSeq.push(tracking || `linha ${r + 1}`);
     } else pkgs = [{ id: `${stop.id}-r${r}`, label: tracking || labelCell || `Linha ${r + 1}`, number: null, extra: false, status: 'pending' }];
-    pkgs.forEach((p) => { p.tracking = tracking || undefined; p.complement = complement || undefined; p.manifestAddress = address; });
+
 
     const qty = parseInt(cell(row, mapping.qty), 10);
-    if (qty > pkgs.length) {
+    if (qty < pkgs.length || (labelCell.includes('+') && qty > pkgs.length && tokens.length)) {
+      issues.push({ level: 'erro', message: `Linha ${r+1}: ${labelCell} indica ${pkgs.length} volume(s), mas a quantidade é ${qty}. Confira antes de separar.` });
+    } else if (qty > pkgs.length) {
       const extra = tokensToPackages([{ kind: 'extra', value: qty - pkgs.length }], `${stop.id}-r${r}q`);
       pkgs.push(...extra);
       issues.push({ level: 'info', message: `Linha ${r + 1}: quantidade ${qty} — ${extra.length} pacote(s) adicional(is) sem número (+${extra.length}).` });
     }
+    // Um rastreio da linha não identifica individualmente os adicionais.
+    pkgs[0].tracking = tracking || undefined;
+    pkgs.forEach(p => { p.complement = complement || undefined; p.manifestAddress = address; });
     stop.packages.push(...pkgs);
     if (complement && !stop.complement.split(' · ').includes(complement)) stop.complement = [stop.complement, complement].filter(Boolean).join(' · ');
     if (notes && !stop.notes.includes(notes)) stop.notes = [stop.notes, notes].filter(Boolean).join(' · ');

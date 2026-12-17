@@ -206,7 +206,7 @@ export function DeliveryScreen() {
           <dt>Imóvel</dt><dd>{cur.propertyType === 'desconhecido' ? 'Não informado' : PROPERTY_LABEL[cur.propertyType]}</dd>
           <dt>Destino no Waze</dt><dd>{waze.hint}</dd>
           <dt>Localização</dt><dd>{geoText(cur.geo)}</dd>
-          {bag && session.carLoad ? <><dt>No carro</dt><dd>{cargoPosition(session.carLoad.findIndex(b => b.index === bag.index), session.carLoad.length)}</dd></> : null}
+          {bag && session.carLoad ? <><dt>No carro</dt><dd>{cargoPosition(bag.index, !!session.plan.groups.find(g => g.index === bag.index)?.special)}</dd></> : null}
         </dl>
         {cur.corrected ? <div className="ss-warnline">Endereço corrigido. Original Shopee: {formatAddress(cur.original, false)}</div> : null}
         {cur.flags.map((f) => <div key={f} className="ss-warnline">{f}</div>)}

@@ -112,7 +112,7 @@ export const useStore = create<State>()(
   persist(
     (set, get) => ({
       session: null,
-      settings: { groupCount: 8, dividerName: 'Avenida Fernando de Noronha', dividerEnabled: true, osrmUrl: 'https://router.project-osrm.org', useGpsStart: false, collectionThreshold: 10 },
+      settings: { groupCount: 9, dividerName: 'Avenida Fernando de Noronha', dividerEnabled: true, osrmUrl: 'https://router.project-osrm.org', useGpsStart: false, collectionThreshold: 10 },
       verifiedGeo: {},
       geoCache: {},
       learnedCollectionPoints: {},

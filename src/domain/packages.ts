@@ -11,7 +11,7 @@ export interface LabelToken {
  */
 export function parseLabelTokens(text: string): LabelToken[] {
   const out: LabelToken[] = [];
-  const re = /(#\s?\d{1,5})|((?:^|[\s,;])\+\s?(\d{1,2})(?=$|[\s,;]))/g;
+  const re = /(#\s?\d{1,5}(?!\d))|((?:(?:^|[\s,;])|(?<=#\s?\d{1,5}))\+\s*(\d{1,2})(?=$|[\s,;]))/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     if (m[1]) out.push({ kind: 'number', value: parseInt(m[1].replace(/[#\s]/g, ''), 10) });

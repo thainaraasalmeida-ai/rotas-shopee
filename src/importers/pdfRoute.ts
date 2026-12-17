@@ -34,7 +34,7 @@ export function itemsToLines(items: TextItem[], tolerance = 2.5): string[] {
 const STREET_START = /^(\d{1,3})\s+((?:Rua|R\.|Avenida|Av\.?|Travessa|Tv\.?|Alameda|Al\.|Pra[çc]a|Estrada|Rodovia|Beco|Largo)\s.+)$/i;
 const GROUP_HEADER = /^GRUPO\s+(\d+)\s*(.*?)\s+(\d+)\s+pacotes?\s*[·•\-|]\s*(\d+)\s+paradas?/i;
 const DOC_HEADER = /(\d+)\s+pacotes?\s*[·•\-|]\s*(\d+)\s+paradas?/i;
-const LABEL_STRIP = /#\s?\d{1,5}|(?:^|\s)\+\s?\d{1,2}(?=$|\s)/g;
+const LABEL_STRIP = /#\s?\d{1,5}(?!\d)|(?:(?:^|[\s,;])|(?<=#\s?\d{1,5}))\+\s*\d{1,2}(?=$|[\s,;])/g;
 const COMPLEMENT_LIKE = /^(ap|apt|apto|apartamento|casa|bloco|bl|sala|loja|fundos|cobertura|\d{1,4}\b|[A-Z]$)/i;
 
 /** Interpreta as linhas de um PDF de rota organizada (formato "GRUPO N ... / parada / #etiquetas"). */

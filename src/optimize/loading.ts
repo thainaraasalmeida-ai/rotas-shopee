@@ -25,8 +25,7 @@ export function carLoading(session:Session):LoadBag[] {
   return [...byGroup.values()].reverse();
 }
 
-export function cargoPosition(index:number,total:number) {
-  if (index===total-1) return 'Perto da abertura';
-  if (index===0) return 'No fundo do porta-malas';
-  return `${index+1}ª a entrar, contando do fundo`;
+export function cargoPosition(index:number, special = false) {
+  if (special || index >= 7) return 'Porta-malas';
+  return index <= 2 ? 'Banco do carona' : 'Banco de trás';
 }

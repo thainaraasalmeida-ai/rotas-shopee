@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { effectiveAddress } from '../../domain/address';
+import { effectiveAddress, streetKey } from '../../domain/address';
 import { colorOf } from '../../domain/colors';
 import { checkIntegrity } from '../../optimize/special';
-import { carLoading } from '../../optimize/loading';
+import { carLoading, cargoPosition } from '../../optimize/loading';
 import { useStore, type Session } from '../../store/store';
 import type { Package } from '../../domain/types';
 import '../shosho/shosho.css';
@@ -30,6 +30,16 @@ export function CarLoading({ session: s }: { session: Session }) {
   const matches = JSON.stringify(layout) === JSON.stringify(saved);
   const integ = checkIntegrity(s.stops, s.plan.groups);
   const totalPk = bags.reduce((n, b) => n + b.visits.reduce((m, v) => m + v.packages.length, 0), 0);
+  const stretches = new Map<string, { street: string; starts: number[] }>();
+  let previous = '';
+  for (const b of [...bags].reverse()) for (const v of b.visits) {
+    const a = effectiveAddress(v.stop);
+    const key = streetKey(a);
+    const entry = stretches.get(key) ?? { street: a.street, starts: [] };
+    if (key !== previous) entry.starts.push(v.position);
+    stretches.set(key, entry);
+    previous = key;
+  }
   const firstBag = bags[bags.length - 1];
 
   const first = firstBag.visits[0];
@@ -45,12 +55,14 @@ export function CarLoading({ session: s }: { session: Session }) {
         <span>{fa.district}{s.plan.firstSeconds !== undefined ? ` · ${fmtMin(s.plan.firstSeconds)} de carro até lá` : ''}</span>
         <span className="lbl">Etiquetas para pegar</span>
         <span className="pk">{first.packages.map(tag).join(' ')}</span>
-        <div className="door"><span className="ss-sw" style={{ ['--bc' as string]: fc.bg }} />Deixe na abertura do porta-malas: Sacola {firstBag.group.index} · {fc.name}</div>
+        <div className="door"><span className="ss-sw" style={{ ['--bc' as string]: fc.bg }} />{cargoPosition(firstBag.group.index, !!firstBag.group.special)} · Sacola {firstBag.group.index} · {fc.name}</div>
       </div>
       <div className="ss-check">
         <span className="ss-ok">✔ Sequência pelas ruas (mão única, conversões e travessias){s.plan.totalSeconds ? ` · ~${Math.round(s.plan.totalSeconds / 60)} min ao volante` : ''}</span>
         <span className={integ.ok ? 'ss-ok' : 'ss-no'}>{integ.ok ? `✔ ${totalPk} pacotes pendentes, cada um em uma sacola só` : '✖ Há pacote em duas sacolas ou sem sacola — confira antes de carregar'}</span>
-        <span>Carregue na ordem abaixo: começa pela sacola do fundo e termina na da abertura.</span>
+        {[...stretches].filter(([,r]) => r.starts.length > 1).map(([key,r]) =>
+          <span key={key} className="ss-wa">Retorno previsto em {r.street} · trechos começam nas paradas {r.starts.join(', ')}. Confira antes de carregar.</span>)}
+        <span>EcoSport · 1 e 2 na frente, 3 a 6 atrás, 7 em diante e especiais no porta-malas. Prenda os volumes sem bloquear os airbags.</span>
         {(() => { const sortedAll = Object.values(s.stops).flatMap(st => st.packages.filter(p => p.status === 'pending')); const n = sortedAll.filter(p => s.sorted?.[p.id]).length; const off = bags.flatMap(b => b.visits.flatMap(v => v.packages.filter(p => s.sorted?.[p.id] && s.sorted[p.id].bag !== b.group.index).map(p => `${p.label} (está na ${s.sorted![p.id].bag})`))); return <>{n ? <span>{n} de {sortedAll.length} pacotes já separados por leitura.</span> : null}{off.length ? <span className="ss-wa">• {off.length} pacote(s) foram guardados em outra sacola antes desta sequência: {off.slice(0, 6).join(', ')}{off.length > 6 ? '…' : ''}. Em Entregar vale a sacola onde você guardou.</span> : null}</>; })()}
         {s.carLoad && !matches ? <span className="ss-wa">• A sequência mudou depois do carregamento. Em Entregar continua aparecendo a sacola onde você guardou cada pacote.</span> : null}
       </div>
@@ -70,7 +82,7 @@ export function CarLoading({ session: s }: { session: Session }) {
               <button className="ss-load-h" onClick={() => setOpen(expanded ? -1 : b.group.index)} aria-expanded={expanded}>
                 <span className="ss-sw" />
                 <span className="ttl">
-                  <em>{isBottom ? 'Coloque esta sacola no fundo' : isDoor ? 'Deixe esta perto da abertura · 1ª entrega' : `${i + 1}ª a entrar`}</em>
+                  <em>{cargoPosition(b.group.index, !!b.group.special)}</em>
                   <b>Sacola {b.group.index} · {c.name}{b.group.special ? ' · ponto de coleta' : ''}</b>
                   <span className="ss-bagprog">{c.name} · {stored} de {count} guardados{stored === count ? ' ✓' : ''}</span>
                   <span>{b.visits.length} parada{b.visits.length > 1 ? 's' : ''}{hoods ? ` · ${hoods}` : ''}</span>

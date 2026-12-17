@@ -55,3 +55,16 @@ describe('limpeza de rua', () => {
     expect(r.stops[0].packages[1].tracking).toBe('BR2');
   });
 });
+
+it.each(['37+3','#37+3','37 +3','#37 + 3','37+ 3'])('mantém %s na parada de origem', label => {
+  const r = parseSheetRows([rows[1],[label,'BR37','Rua Alfa, 10'],['38','BR38','Rua Beta, 20']], 't.xlsx');
+  const a = r.stops.find(s=>s.packages.some(p=>p.number===37))!;
+  expect(a.packages.map(p=>p.extra)).toEqual([false,true,true,true]);
+  expect(a.packages.filter(p=>p.tracking)).toHaveLength(1);
+  expect(r.stops.find(s=>s!==a)?.packages).toHaveLength(1);
+});
+
+it('bloqueia quantidade incompatível com adicionais', () => {
+  const r = parseSheetRows([['Sequence','Destination Address','Quantidade'],['37+3','Rua Alfa, 10','2'],['38','Rua Beta, 20','1']], 't.xlsx');
+  expect(r.issues.some(i => i.level==='erro' && i.message.includes('quantidade é 2'))).toBe(true);
+});

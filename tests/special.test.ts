@@ -48,3 +48,11 @@ describe('pontos de coleta', () => {
     expect(checkIntegrity(rec, [...groups, { index: 3, colorKey: 'preto', stopIds: ['b'] }]).ok).toBe(false);
   });
 });
+
+it('distribui as sacolas da EcoSport e reserva o porta-malas para especiais', async () => {
+  const {cargoPosition} = await import('../src/optimize/loading');
+  expect([1,2,3,4,5,6,7,8,9,10].map(i => cargoPosition(i))).toEqual([
+    ...Array(2).fill('Banco do carona'), ...Array(4).fill('Banco de trás'), ...Array(4).fill('Porta-malas')
+  ]);
+  expect(cargoPosition(4,true)).toBe('Porta-malas');
+});

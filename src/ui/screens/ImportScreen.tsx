@@ -76,7 +76,7 @@ export function ImportScreen({ onDone }: { onDone: () => void }) {
       {!result && !busy && !session && <section className="first-guide">
         <h3>Depois de importar</h3>
         <div><Icon name="map"/><section><b>Confira o trajeto</b><small>Veja a sequência e o tempo estimado ao volante.</small></section></div>
-        <div><Icon name="bag"/><section><b>Carregue o carro na ordem da rota</b><small>Veja qual sacola vai no fundo e qual fica perto da abertura.</small></section></div>
+        <div><Icon name="bag"/><section><b>Carregue o carro na ordem da rota</b><small>Veja quais sacolas vão na frente, atrás e no porta-malas.</small></section></div>
         <div><Icon name="scan"/><section><b>Confira na porta</b><small>Leia o código e confirme a entrega física.</small></section></div>
       </section>}
       {busy ? <div className="info">{busy}</div> : null}
