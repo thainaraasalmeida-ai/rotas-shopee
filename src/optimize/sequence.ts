@@ -158,3 +158,51 @@ export function solveSequence(inp: SequenceInput): SequenceResult {
   }
   return { order: best!, travelSeconds: travelTime(best!, inp.durations, inp.fromStart), cost: bestC };
 }
+
+// Agrupa trechos com acesso curto nos dois sentidos. O limite vale entre
+// todos os pares, evitando que uma sequência de vizinhos atravesse o bairro.
+export function refineAreas(initial:number[], inp:SequenceInput, districts:string[], locked:Set<number>) {
+  const d=inp.durations, blocks:number[][]=[];
+  for(const i of initial) {
+    const near=blocks.find(b=>b.every(j=>districts[i]===districts[j] &&
+      inp.side?.[i]===inp.side?.[j] && Math.max(d[i][j],d[j][i])<=95));
+    if(near) near.push(i); else blocks.push([i]);
+  }
+  const zones=Array(initial.length).fill(-1);
+  blocks.forEach((b,k)=>b.forEach(i=>zones[i]=k));
+  const score=makeCost(inp);
+  const time=(o:number[])=>travelTime(o,d,inp.fromStart);
+  const base=time(initial);
+  const bound=base+Math.min(90,base*0.025);
+  const returns=(o:number[])=> {
+    let prev=-1, count=0;
+    const seen=new Set<number>();
+    for(const i of o) {
+      const z=zones[i];
+      if(z>=0 && z!==prev && seen.has(z)) count++;
+      seen.add(z);prev=z;
+    }
+    return count;
+  };
+  let best=initial, cost=score(best)+returns(best)*75;
+  const streets=new Map<string,number[]>();
+  for(const i of initial) {
+    const key=inp.street[i];
+    if(!streets.has(key)) streets.set(key,[]);
+    streets.get(key)!.push(i);
+  }
+  for(const group of [...blocks,...streets.values()]) {
+    if(group.length<2 || group.every(i=>locked.has(i))) continue;
+    const ids=new Set(group), members=best.filter(i=>ids.has(i)), rest=best.filter(i=>!ids.has(i));
+    // Comparar entrada e saída do bloco com os tempos direcionais completos.
+    for(const seq of [members,[...members].reverse()]) {
+      for(let k=0;k<=rest.length;k++) {
+        const candidate=[...rest.slice(0,k),...seq,...rest.slice(k)];
+        if(candidate.some((i,n)=>locked.has(i)&&initial[n]!==i) || time(candidate)>bound) continue;
+        const value=score(candidate)+returns(candidate)*75;
+        if(value<cost-0.001) {best=candidate;cost=value;}
+      }
+    }
+  }
+  return {order:best,before:returns(initial),after:returns(best),delta:time(best)-base};
+}

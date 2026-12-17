@@ -3,7 +3,7 @@ import { groupColorKey } from '../domain/colors';
 import type { Group, RegionCheck, RoutePlan, Stop } from '../domain/types';
 import type { TravelMatrix } from '../services/routing/types';
 import { splitIntoGroups } from './groups';
-import { solveSequence, travelTime } from './sequence';
+import { refineAreas, solveSequence, travelTime } from './sequence';
 
 export interface PlanOptions {
   groupCount: number;
@@ -92,6 +92,14 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
   const remaining = res.order.filter(i => located[i].id !== opts.first);
   const last = new Set(opts.last);
   const orderIdx = [...preferFirst, ...remaining.filter(i => !last.has(located[i].id)), ...remaining.filter(i => last.has(located[i].id))];
+  const districts = located.map(s => normalizeStreet(effectiveAddress(s).district || ''));
+  const locked = new Set(orderIdx.filter(i => located[i].id === opts.first || last.has(located[i].id)));
+  const firstKey = normalizeStreet(opts.firstDistrict || '');
+  if(firstKey) orderIdx.forEach(i => { if(districts[i]===firstKey || districts[i].startsWith(firstKey+' ')) locked.add(i); });
+  const areas = matrix.method === 'malha-viaria' ? refineAreas(orderIdx, {
+    durations:matrix.durations, street, side, fromStart:opts.fromStart
+  }, districts, locked) : undefined;
+  if(areas) orderIdx.splice(0, orderIdx.length, ...areas.order);
   const region = regionTransitions(orderIdx, located, matrix, opts, last);
   orderIdx.splice(0, orderIdx.length, ...region.order);
   const orderedLocated = orderIdx.map((i) => located[i]);
@@ -119,6 +127,7 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
   } else {
     notes.push('ATENÇÃO: sem acesso ao serviço de rotas, foi usada estimativa em linha reta. Esta ordem é APROXIMADA e não considera sentido das vias.');
   }
+  if (areas && areas.after < areas.before) notes.push(`Antes do ajuste de saída dos bairros, os retornos a trechos próximos passaram de ${areas.before} para ${areas.after}. Variação estimada de ${Math.round(areas.delta)} s de carro.`);
   if (side.includes(1) && side.includes(-1)) {
     const knownSides = orderedLocated.map(stop => stop.dividerSide).filter(Boolean);
     const changes = knownSides.slice(1).filter((value, index) => value !== knownSides[index]).length;

@@ -1,3 +1,4 @@
+import { around, dayReport } from '../../audit/day';
 import { useState } from 'react';
 import { auditLeaving, type AuditAlert } from '../../audit/audit';
 import { effectiveAddress, formatAddress, PROPERTY_LABEL } from '../../domain/address';
@@ -28,7 +29,7 @@ export function DeliveryScreen() {
   const [date, setDate] = useState('');
   const [planning, setPlanning] = useState(false);
   const [planMessage, setPlanMessage] = useState('');
-  const [alerts, setAlerts] = useState<{ list: AuditAlert[]; from: string; next?: string } | null>(null);
+  const [alerts, setAlerts] = useState<{ list: AuditAlert[]; from: string; next?: string; temporary?: boolean } | null>(null);
   const [justification, setJustification] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [seqOpen, setSeqOpen] = useState(false);
@@ -42,8 +43,10 @@ export function DeliveryScreen() {
     const s = useStore.getState().session!;
     const from = s.stops[fromId];
     if (!skipping && isPending(from)) { setSelected([]); return; } // entrega parcial: continua aqui
-    if (s.detour?.stopId === fromId) { setSelected([]); store.endDetour(); window.scrollTo({ top: 0 }); return; } // volta para a parada planejada
-    const next = nextStopId(s, fromId);
+    const detour=s.detour?.stopId===fromId;
+    const planned=detour ? plannedStopId(s) : undefined;
+    const next=planned && planned!==fromId && isPending(s.stops[planned]) ? planned : nextStopId(s,fromId);
+    if(detour) store.endDetour();
     const list = auditLeaving(from, next ? s.stops[next] : undefined, Object.values(s.stops), s ? useStore.getState().settings.dividerName : undefined);
     setSelected([]);
     if (list.length) { store.setCursor(fromId); setAlerts({ list, from: fromId, next }); setJustification(''); return; }
@@ -52,11 +55,13 @@ export function DeliveryScreen() {
   };
 
   const pendingIds = (st: Stop) => st.packages.filter((p) => p.status === 'pending').map((p) => p.id);
-  const goTo = (next?: string) => {
+  const goTo = (next?: string, temporary=false) => {
     if (!cur || cur.id === next) return;
     setSelected([]);
+    if(session.detour && !temporary) store.endDetour();
     const list = auditLeaving(cur, next ? session.stops[next] : undefined, all, store.settings.dividerName);
-    if (list.length) { store.setCursor(cur.id); setAlerts({ from: cur.id, next, list }); setJustification(''); }
+    if (list.length) { store.setCursor(cur.id); setAlerts({ from: cur.id, next, list, temporary }); setJustification(''); }
+    else if(temporary && next) store.startDetour(next);
     else store.setCursor(next);
   };
   const target = (st: Stop) => {
@@ -95,7 +100,8 @@ export function DeliveryScreen() {
       kind: alerts.list.some((a) => a.kind === 'antes-de-atravessar') ? 'atravessou-com-pendencia' : 'saiu-com-pendencia',
       stopId: alerts.from, justification: justification2, pendingStopIds: ids,
     });
-    store.setCursor(alerts.next);
+    if(alerts.temporary && alerts.next) store.startDetour(alerts.next);
+    else store.setCursor(alerts.next);
     setAlerts(null);
     window.scrollTo({ top: 0 });
   };
@@ -106,7 +112,7 @@ export function DeliveryScreen() {
   if (!cur) {
     return (
       <div className="screen">
-        <h2>Rota concluída</h2>
+        <h2>Rota concluída</h2><section className="box stack">{dayReport(session).map(line=><div key={line}>{line}</div>)}</section>
         <div className="ok">Todas as paradas foram tratadas: {donePk} de {totalPk} pacotes marcados.</div>
         <p className="muted">Veja não entregues e justificativas na aba Relatório.</p>
         <UndoList stops={lastDone} />
@@ -118,6 +124,8 @@ export function DeliveryScreen() {
   const addr = effectiveAddress(cur);
   const waze = wazeLink(cur);
   const pos = session.plan.order.indexOf(cur.id) + 1;
+  const nearby=around(cur,Object.values(session.stops));
+  const bagsFor=(st:Stop)=>[...new Set(st.packages.filter(p=>p.status==='pending').map(p=>physicalBag(session,st.id,p.id)?.index??'?'))].join(', ');
   const doneHere = !isPending(cur);
   const threshold = store.settings.collectionThreshold;
   const isCollection = !!group?.special || cur.packages.length >= threshold;
@@ -171,6 +179,13 @@ export function DeliveryScreen() {
         ) : null}
       </div>
 
+      {nearby.length>0 && <details className="box" open={nearby.some(x=>x.walk)}>
+        <summary><b>{nearby.filter(x=>x.same).length} outras paradas na rua · {nearby.filter(x=>x.walk).length} possíveis a pé</b></summary>
+        <p className="small">Distância em linha reta. Confira calçada, travessias e local permitido para estacionar. A lista inclui todas as sacolas.</p>
+        {nearby.map(({stop,walk,across,meters})=><button key={stop.id} className="btn" style={{width:'100%',marginBottom:6,height:'auto',whiteSpace:'normal'}} onClick={()=>goTo(stop.id,true)}>
+          {walk?'A pé? '+meters+' m · ':across?'Outro lado da avenida · ':''}{street(stop)} · Sacola(s) {bagsFor(stop)} · {stop.packages.filter(p=>p.status==='pending').map(shortLabel).join(' ')}
+        </button>)}
+      </details>}
       {/* 2) os dois próximos endereços — antes dos controles de baixa */}
       <div className="ss-next">
         <div className="ss-next-h"><span>A seguir</span><button onClick={() => setSeqOpen(true)}>Ver sequência completa</button></div>
@@ -248,7 +263,7 @@ export function DeliveryScreen() {
                   <span className="n">{i + 1}</span>
                   <span className="t"><b>{street(st)}</b><span>{effectiveAddress(st).district || '—'} · {st.packages.map(shortLabel).join(' ')}</span></span>
                   <BagMini id={st.id} />
-                  {isPending(st) && st.id !== cur.id ? <button className="ss-exitbtn" onClick={() => { store.startDetour(st.id); setSeqOpen(false); setSelected([]); window.scrollTo({ top: 0 }); }}>Fazer esta agora</button> : null}
+                  {isPending(st) && st.id !== cur.id ? <button className="ss-exitbtn" onClick={() => { goTo(st.id,true); setSeqOpen(false); setSelected([]); window.scrollTo({ top: 0 }); }}>Fazer esta agora</button> : null}
                 </div>
               ))}
             </div>
@@ -287,9 +302,9 @@ export function DeliveryScreen() {
               <b>{a.title}</b>
               <pre className="pre">{a.message}</pre>
               <div className="row wrap">
-                {a.stopIds.slice(0, 4).map((id) => (
-                  <button key={id} className="btn small" onClick={() => { store.setCursor(id); store.markSkipped(id, false); setAlerts(null); }}>
-                    Ir para {useStore.getState().session!.stops[id].packages.filter((p) => p.status === 'pending').map((p) => shortLabel(p)).join(' ')}{(() => { const b = physicalBag(useStore.getState().session!, id); return b ? ` · Sacola ${b.index} ${colorOf(b.colorKey).name}` : ''; })()}
+                {a.stopIds.map((id) => (
+                  <button key={id} className="btn small" onClick={() => { store.endDetour(); store.setCursor(id); store.markSkipped(id, false); setAlerts(null); }}>
+                    Ir para {useStore.getState().session!.stops[id].packages.filter((p) => p.status === 'pending').map((p) => shortLabel(p)).join(' ')} · Sacola(s) {bagsFor(session.stops[id])}
                   </button>
                 ))}
               </div>
@@ -298,7 +313,7 @@ export function DeliveryScreen() {
           <div className="lbl">Ou continuar para a próxima parada com justificativa (as pendências continuam registradas):</div>
           <input value={justification} onChange={(e) => setJustification(e.target.value)} placeholder="Ex.: volto depois, portão fechado" />
           <button className="btn big" disabled={!justification.trim()} onClick={() => continueAnyway()}>Continuar mesmo assim</button>
-          <button className="btn primary big" onClick={() => continueAnyway('Seguindo a ordem da rota (pendências ficam para depois)')}>Seguir a ordem da rota</button>
+          {!alerts?.list.some(x=>x.kind==='mesma-rua') && <button className="btn primary big" onClick={() => continueAnyway('Seguindo a ordem da rota (pendências ficam para depois)')}>Seguir a ordem da rota</button>}
         </div>
       </Modal>
 

@@ -1,3 +1,4 @@
+import { FastLoad } from '../components/FastLoad';
 import { useMemo, useState } from 'react';
 import { effectiveAddress, formatAddress } from '../../domain/address';
 import { colorOf } from '../../domain/colors';
@@ -16,7 +17,7 @@ export function SortScreen() {
   return <div className="screen loading-screen"><h2>Carregar o carro</h2>
     <div className="load-switch"><button aria-pressed={mode==='car'} onClick={()=>setMode('car')}>Por sacola</button>
       <button aria-pressed={mode==='scan'} onClick={()=>setMode('scan')}>Ler etiqueta</button></div>
-    {mode==='scan' ? <ScanSort/> : ready ? <><CarLoading session={session}/><details className="ss-more" style={{marginTop:12}}><summary>Buscar pacote e pontos de coleta</summary><BagsList/></details></> : <div className="stack">
+    {mode==='scan' ? <ScanSort/> : ready ? <>{!session.shift?.departedAt && <FastLoad s={session}/>}<CarLoading session={session}/><details className="ss-more" style={{marginTop:12}}><summary>Buscar pacote e pontos de coleta</summary><BagsList/></details></> : <div className="stack">
       <p className="ss-warnline">Falta calcular a rota pelas ruas. Sem isso a ShoSho não sabe a ordem das sacolas no carro.</p>
       <p className="small muted">Vá em Rota, confirme de onde vai sair e toque em “Calcular rota e montar sacolas”. Em “Ler etiqueta” você já pode consultar em qual sacola cada pacote está.</p>
       {session.carLoad && <p className="info">O carregamento anterior continua salvo. Em Entregar você pode consultar a sacola onde guardou cada pacote.</p>}
