@@ -183,3 +183,24 @@
 .ss-exitbtn { grid-column: 1 / -1; justify-self: start; font-size: 12px; padding: 3px 8px; border-radius: 8px; border: 1px solid #c9d2dc; background: #fff; color: #234; margin-top: 2px; }
 .ss-lrow { flex-wrap: wrap; }
 .ss-start-save select { font-size: 16px; padding: 8px; border-radius: 10px; border: 1px solid #ccd; }
+
+/* Entregar com uma mao so: acoes sempre ao alcance do dedo. */
+.ss-topline { font-size: 14px; font-weight: 700; color: #3d4654; }
+.ss-prog { height: 6px; border-radius: 3px; overflow: hidden; }
+.ss-stop { border-radius: 20px; padding: 16px; }
+.ss-bag { background: #f1efe8; border-radius: 999px; padding: 5px 10px 5px 6px; }
+.ss-count { font-size: 14px; font-weight: 800; color: #3d4654; }
+.ss-street { font-size: 34px; }
+.ss-hood { font-size: 17px; color: #454e5c; font-weight: 600; }
+.ss-pk button { min-height: 50px; font-size: 20px; padding: 8px 13px; border-radius: 12px; }
+.ss-pk-hint { font-size: 14px; color: #454e5c; margin-top: 10px; }
+.ss-linkbtn { color: #0b5cad; padding: 6px 2px; }
+.ss-next { border-radius: 16px; padding: 6px 14px; }
+.ss-ntext b { font-size: 17px; }
+.ss-ntext span { font-size: 14px; color: #454e5c; }
+.ss-actions { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 5; background: rgba(246,244,239,.94); backdrop-filter: blur(8px); padding: 10px 0 4px; margin-top: 14px; }
+.ss-btn { min-height: 60px; font-size: 19px; border-radius: 16px; }
+.ss-btn.ghost, .ss-btn.bad { font-size: 16px; }
+.ss-cta { bottom: calc(72px + env(safe-area-inset-bottom)); background: rgba(246,244,239,.94); backdrop-filter: blur(8px); padding: 8px 0 4px; z-index: 5; }
+.ss-detour { font-size: 15px; padding: 12px; }
+.ss-load-h { min-height: 64px; }

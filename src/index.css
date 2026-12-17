@@ -211,3 +211,22 @@ details[open]>summary { margin-bottom:10px; }
 .load-visit{padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 @media(min-width:740px){body{background:#e7ece6}.app {border-inline:1px solid var(--line)}main{padding-top:25px}.route-cover{min-height:202px;padding:30px}}
 @media(max-width:365px){.route-cover>div{max-width:76%}.actions{grid-template-columns:1fr}.file-drop{padding:14px 12px}.delivery-card{padding:12px}}
+
+/* Layout de rua: contraste, toque grande e nada de espaco morto. */
+main { padding: 14px clamp(12px,3.8vw,24px) 20px; }
+.screen { gap: 12px; }
+.route-cover { min-height: 118px; padding: 20px; border-radius: 18px; background: linear-gradient(120deg,#123c39,#1d5a4e 70%,#b84622 145%); }
+.route-cover:before { background: none; }
+.route-cover h2 { font-size: 32px; }
+.route-cover p { font-size: 15px; max-width: 30ch; }
+.file-drop { min-height: 84px; border: 2px dashed #7ba894; background: #fff; }
+.file-drop strong { font-size: 19px; }
+.file-drop small { font-size: 13px; }
+.first-guide { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 6px 16px 10px; }
+.first-guide>div:last-child { border-bottom: 0; }
+.stats div { font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
+.stats big { font-size: 23px; }
+.tabs button { min-width: 0; font-size: 10.5px; letter-spacing: -.01em; }
+.tabs .ic { width: 38px; height: 25px; }
+.btn { font-weight: 700; }
+.box, .warn, .err, .info, .ok { font-size: 15px; line-height: 1.45; }

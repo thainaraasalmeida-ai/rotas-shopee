@@ -66,7 +66,6 @@ export function ImportScreen({ onDone }: { onDone: () => void }) {
     <div className="screen">
       <section className="route-cover">
         <div><h2>Carregar rota</h2><p>Comece pelo arquivo de entregas que recebeu da Shopee.</p></div>
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
       </section>
       <label className="file file-drop">
         <input type="file" accept=".pdf,.xlsx,.xls,.csv,application/pdf" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
