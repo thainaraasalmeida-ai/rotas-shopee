@@ -99,7 +99,7 @@ export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: 
   const all = orderedStops(session);
   const stops = all.filter(isPending);
   const located = stops.filter((s) => s.geo);
-  if (located.length !== stops.length) throw new Error(`Faltam localizar ${stops.length - located.length} parada(s). A ordem atual foi mantida.`);
+  // Parada sem localização não trava a rota: ela vai para o fim e fica avisada nas notas do plano.
   if (located.length < (nearby ? 1 : 2)) throw new Error('Localize os endereços antes de otimizar (mínimo 2 paradas com localização).');
   const points: LatLng[] = located.map((s) => ({ lat: s.geo!.lat, lng: s.geo!.lng }));
   if (start) points.push({ lat: start.lat, lng: start.lng });

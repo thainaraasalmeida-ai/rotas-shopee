@@ -91,7 +91,8 @@ export function CarLoading({ session: s }: { session: Session }) {
               </button>
               {expanded ? (
                 <div className="ss-load-b">
-                  <div className="ss-pk-hint" style={{ margin: '0 0 4px' }}>De baixo para cima. Os pacotes de cada parada vão juntos.</div>
+                  <button className="ss-btn go" style={{ width: '100%', marginBottom: 8 }} onClick={() => { useStore.getState().startDetour(top.stop.id); location.hash = '#entregar'; }}>Começar por esta sacola ({count} pacotes)</button>
+                  <div className="ss-pk-hint" style={{ margin: '0 0 4px' }}>De baixo para cima. Os pacotes de cada parada vão juntos. Começando por ela, depois a ShoSho volta sozinha para a ordem planejada.</div>
                   {[...b.visits].reverse().map((v, j, arr) => {
                     const a = effectiveAddress(v.stop);
                     const isTop = j === arr.length - 1;

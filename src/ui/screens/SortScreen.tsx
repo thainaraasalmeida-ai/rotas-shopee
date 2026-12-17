@@ -175,6 +175,7 @@ function SpecialGroupCard({ group, stop, position, total, threshold }: { group: 
             </button>
           ))}
         </div>
+        <button className="btn primary big" onClick={() => { useStore.getState().startDetour(stop.id); location.hash = '#entregar'; }}>Começar por esta sacola ({all} pacotes)</button>
         <div className="row wrap">
           <button className="btn small" onClick={() => setAllSeparated(stop.id, !done)}>{done ? 'Desmarcar todos' : 'Marcar todos como separados'}</button>
           <button className="btn small" onClick={() => setUndo(true)}>Não é ponto de coleta</button>

@@ -48,7 +48,8 @@ export function DeliveryScreen() {
     const planned=detour ? plannedStopId(s) : undefined;
     const next=planned && planned!==fromId && isPending(s.stops[planned]) ? planned : nextStopId(s,fromId);
     if(detour) store.endDetour();
-    const list = auditLeaving(from, next ? s.stops[next] : undefined, Object.values(s.stops), s ? useStore.getState().settings.dividerName : undefined);
+    // Terminou a entrega fora da ordem: volta direto para a planejada, sem auditoria no caminho.
+    const list = detour ? [] : auditLeaving(from, next ? s.stops[next] : undefined, Object.values(s.stops), s ? useStore.getState().settings.dividerName : undefined);
     setSelected([]);
     if (list.length) { store.setCursor(fromId); setAlerts({ list, from: fromId, next }); setJustification(''); return; }
     store.setCursor(next);
@@ -60,6 +61,8 @@ export function DeliveryScreen() {
     if (!cur || cur.id === next) return;
     setSelected([]);
     if(session.detour && !temporary) store.endDetour();
+    // "Fazer esta agora" é escolha dela (ex.: começar pela sacola grande): entra direto, sem justificativa digitada.
+    if (temporary && next) { store.startDetour(next); window.scrollTo({ top: 0 }); return; }
     const list = auditLeaving(cur, next ? session.stops[next] : undefined, all, store.settings.dividerName);
     if (list.length) { store.setCursor(cur.id); setAlerts({ from: cur.id, next, list, temporary }); setJustification(''); }
     else if(temporary && next) store.startDetour(next);
@@ -172,7 +175,7 @@ export function DeliveryScreen() {
             </button>
           ))}
         </div>
-        {pend.length > 1 ? <div className="ss-pk-hint">{selected.length ? `${selected.length} de ${pend.length} selecionados` : 'Leia o código ou toque nos pacotes que vai entregar.'}</div> : null}
+        {pend.length > 1 ? <div className="ss-pk-hint">{selected.length ? `${selected.length} de ${pend.length} selecionados` : 'Leia o código ou toque nos pacotes que vai entregar.'} <button className="ss-linkbtn" onClick={() => { setMismatchAt(undefined); setSelected(selected.length === pend.length ? [] : pend.map(p => p.id)); }}>{selected.length === pend.length ? 'Limpar seleção' : `Selecionar todos (${pend.length})`}</button></div> : null}
         {doneHere ? (
           <div className="ss-pk-hint" style={{ color: 'var(--go)', fontWeight: 700 }}>
             Parada já tratada. <button className="ss-linkbtn" onClick={() => store.setPackagesStatus(cur.id, 'pending', { packageIds: cur.packages.map((p) => p.id) })}>Corrigir engano</button>
@@ -190,11 +193,11 @@ export function DeliveryScreen() {
       {/* 2) os dois próximos endereços — antes dos controles de baixa */}
       <div className="ss-next">
         <div className="ss-next-h"><span>A seguir</span><button onClick={() => setSeqOpen(true)}>Ver sequência completa</button></div>
-        {next2.length ? next2.map((id, i) => {
+        {next2.length ? next2.map((id) => {
           const st = session.stops[id];
           return (
             <div className="ss-nrow" key={id}>
-              <span className="ss-nnum">{i + 1}</span>
+              <span className="ss-nnum">{session.plan.order.indexOf(id) + 1}</span>
               <span className="ss-ntext"><b>{street(st)}</b><span>{effectiveAddress(st).district || '—'} · </span><BagMini id={id} /></span>
             </div>
           );
@@ -312,10 +315,12 @@ export function DeliveryScreen() {
               </div>
             </div>
           ))}
-          <div className="lbl">Ou continuar para a próxima parada com justificativa (as pendências continuam registradas):</div>
+          <button className="btn primary big" onClick={() => continueAnyway('Entregar outra sacola primeiro e voltar depois para a ordem planejada')}>Entregar outra sacola primeiro e voltar depois</button>
+          <button className="btn big" onClick={() => continueAnyway('Volto depois nesta rua')}>Volto depois nesta rua</button>
+          <div className="lbl">Ou continuar com outra justificativa (as pendências continuam registradas):</div>
           <input value={justification} onChange={(e) => setJustification(e.target.value)} placeholder="Ex.: volto depois, portão fechado" />
           <button className="btn big" disabled={!justification.trim()} onClick={() => continueAnyway()}>Continuar mesmo assim</button>
-          {!alerts?.list.some(x=>x.kind==='mesma-rua') && <button className="btn primary big" onClick={() => continueAnyway('Seguindo a ordem da rota (pendências ficam para depois)')}>Seguir a ordem da rota</button>}
+          <button className="btn big" onClick={() => continueAnyway('Seguindo a ordem da rota (pendências ficam para depois)')}>Seguir a ordem da rota</button>
         </div>
       </Modal>
 

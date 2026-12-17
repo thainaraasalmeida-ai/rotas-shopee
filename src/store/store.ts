@@ -338,7 +338,7 @@ export const useStore = create<State>()(
         if (!s || !s.stops[stopId] || !isPending(s.stops[stopId])) return;
         const planned = currentStopId(s);
         set({ session: { ...s, detour: { stopId, startedAt: Date.now() }, cursor: s.detour ? s.cursor : planned } });
-        get().addAudit({ at: Date.now(), kind: 'desvio', stopId, justification: 'Feita agora pela aba Perto de mim; a sequência planejada continua depois', pendingStopIds: planned ? [planned] : [] });
+        get().addAudit({ at: Date.now(), kind: 'desvio', stopId, justification: 'Feita agora fora da ordem; depois volta para a sequência planejada', pendingStopIds: planned ? [planned] : [] });
       },
       endDetour() {
         const s = get().session;

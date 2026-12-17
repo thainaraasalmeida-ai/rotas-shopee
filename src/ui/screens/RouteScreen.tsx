@@ -46,7 +46,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
         if (!s.start) throw new Error('Confirme de onde você vai sair.');
         if (stops.some(x => !x.geo)) {
           const r = await geocodeAll(setProgress, ac.signal);
-          if (r.failed) throw new Error(`${r.failed} endereço(s) sem localização. Corrija ou marque no mapa antes de montar as sacolas.`);
+          if (r.failed) say('warn', `${r.failed} endereço(s) sem localização vão para o fim da rota. Corrija ou marque no mapa quando puder; as sacolas montam mesmo assim.`);
         }
         try { setProgress({ step: 'Buscando a avenida divisora no mapa', done: 0, total: 1 }); say('info', await computeDividerSides(ac.signal)); }
         catch (e) { say('warn', `Não consegui buscar a avenida divisora (${(e as Error).message}). A rota segue sem essa penalidade.`); }

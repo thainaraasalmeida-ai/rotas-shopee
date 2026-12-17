@@ -12,7 +12,8 @@ export async function fetchDivider(name: string, bbox: { s: number; w: number; n
   const box = `${bbox.s - pad},${bbox.w - pad},${bbox.n + pad},${bbox.e + pad}`;
   const safe = name.replace(/"/g, '');
   const q = `[out:json][timeout:25];way["highway"]["name"~"^${safe}$",i](${box});out geom;`;
-  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }), signal });
+  const timeout = AbortSignal.timeout(12000);
+  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`Overpass ${res.status}`);
   const json = await res.json();
   const lines: LatLng[][] = (json.elements ?? [])

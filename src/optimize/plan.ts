@@ -147,7 +147,7 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
 
   return {
     method: matrix.method,
-    bagsByRoute: matrix.method === 'malha-viaria' && !unlocated.length,
+    bagsByRoute: matrix.method === 'malha-viaria',
     order,
     groups,
     createdAt: Date.now(),

@@ -152,7 +152,7 @@ h3 { font-size:17px; letter-spacing:-.35px; }
 .btn.ok { background:#086648; border-color:#086648; }
 .btn:focus-visible,summary:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,.file-drop:focus-within { outline:3px solid #dc6b36; outline-offset:3px; }
 .tabs { max-width:720px; margin:auto; padding:5px 5px calc(3px + env(safe-area-inset-bottom)); box-shadow:0 -3px 16px #173b3509; }
-.tabs button { font-size:11px; min-height:53px; gap:3px; padding:3px 0; }
+.tabs button { font-size:11px; min-height:53px; gap:3px; padding:3px 0; white-space:nowrap; }
 .tabs .ic { display:grid; place-items:center; border-radius:10px; width:42px; height:27px; }
 .tabs button.on { color:#154942; }
 .tabs button.on .ic { background:#dfefe6; }

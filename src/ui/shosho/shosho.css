@@ -45,10 +45,10 @@
 
 .ss-actions { margin-top: 12px; display: grid; gap: 8px; }
 .ss-btn { font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border-radius: 14px; border: 0; font-size: 18px; font-weight: 800; text-decoration: none; cursor: pointer; }
-.ss-btn.nav { background: var(--nav); color: #fff; }
-.ss-btn.go { background: var(--go); color: #fff; }
+.ss-btn.nav { background: var(--nav, #1677f2); color: #fff; }
+.ss-btn.go { background: var(--go, #0e8a4a); color: #fff; }
 .ss-row2 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
-.ss-btn.ghost { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--line); font-size: 15px; }
+.ss-btn.ghost { background: #fff; color: var(--ink, #14181f); box-shadow: inset 0 0 0 2px var(--line); font-size: 15px; }
 .ss-btn.bad { background: #fff; color: #c2321c; box-shadow: inset 0 0 0 2px #f1c4bc; font-size: 15px; }
 .ss-more { margin-top: 10px; }
 .ss-more > summary { list-style: none; font-size: 14px; font-weight: 700; color: var(--nav); padding: 8px 0; cursor: pointer; }
