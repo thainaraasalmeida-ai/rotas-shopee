@@ -32,6 +32,11 @@ function readHash(): Tab | null {
 
 export default function App() {
   const carona = parseShareHash(location.hash);
+  const sessionId = useStore((s) => s.session?.id);
+  const montagemOrder = useStore((s) => s.session?.montagemOrder);
+  useEffect(() => {
+    if (!carona && sessionId && !montagemOrder) useStore.getState().followMontagem();
+  }, [carona, sessionId, montagemOrder]);
   if (carona) {
     return (
       <div className="app">

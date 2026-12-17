@@ -23,6 +23,8 @@ export interface Session {
   importedOrder: string[];
   importedGroupNames: Record<number, string>;
   plan: RoutePlan;
+  /** Ordem de entrega seguindo a montagem das sacolas, do jeito que a entregadora montou. */
+  montagemOrder?: boolean;
   cursor?: string;
   skipped: string[];
   pinnedLast?: string[];
@@ -77,6 +79,7 @@ interface State {
   linkManifest(r: ImportResult): void;
   clearSession(): void;
   setPlan(plan: RoutePlan): void;
+  followMontagem(): void;
   saveCarLoad(bags:NonNullable<Session['carLoad']>):void;
   restoreBackup(text: string): void;
   updateStop(id: string, patch: Partial<Stop>): void;
@@ -144,6 +147,7 @@ export const useStore = create<State>()(
           skipped: [],
           audit: [],
           specials,
+          montagemOrder: true,
           specialDeclined: [],
           suggestionsDismissed: [],
         };
@@ -164,7 +168,26 @@ export const useStore = create<State>()(
         if (!s) return;
         // Grupos especiais são preservados em qualquer recálculo.
         const groups = plan.groups === s.plan.groups ? s.plan.groups : regroup(plan.order, plan.groups, s.specials ?? {});
-        set({ session: { ...s, plan: { ...plan, groups }, cursor: undefined, detour: undefined } });
+        set({ session: { ...s, plan: { ...plan, groups }, montagemOrder: false, cursor: undefined, detour: undefined } });
+      },
+      followMontagem() {
+        const s = get().session;
+        if (!s) return;
+        const known = new Set(Object.keys(s.stops));
+        const order = [...(s.importedOrder ?? []).filter((id) => known.has(id)), ...Object.keys(s.stops).filter((id) => !(s.importedOrder ?? []).includes(id))];
+        // Grupos recortados na ordem da montagem, com os mesmos tamanhos de sacola.
+        const sizes = [...s.plan.groups].sort((a, b) => a.index - b.index).filter((g) => !g.special).map((g) => g.stopIds.length);
+        const specialIds = new Set(Object.keys(s.specials ?? {}));
+        const ordinary = order.filter((id) => !specialIds.has(id));
+        let at = 0;
+        const groups = sizes.map((size, i) => {
+          const stopIds = ordinary.slice(at, at + size);
+          at += size;
+          return { index: i + 1, colorKey: s.plan.groups[i]?.colorKey ?? 'azul', stopIds };
+        }).filter((g) => g.stopIds.length);
+        if (at < ordinary.length) groups.push({ index: groups.length + 1, colorKey: 'azul', stopIds: ordinary.slice(at) });
+        const withSpecials = regroup(order, groups, s.specials ?? {});
+        set({ session: { ...s, montagemOrder: true, cursor: undefined, detour: undefined, plan: { ...s.plan, method: 'importado', order, groups: withSpecials, stale: false, notes: ['Ordem da montagem das sacolas, na sequência da Shopee.'] } } });
       },
       restoreBackup(text) {
         const { state } = parseBackup(text);
@@ -454,6 +477,24 @@ export function collectionSuggestions(s: Session, learned: Record<string, { labe
     .map((st) => st.id);
 }
 
+
+/** Sacola pela montagem na sequencia importada, com os tamanhos dos grupos atuais. */
+export function sequenceBag(s: Session, stopId: string): { index: number; colorKey: string; special?: string; loaded: boolean } | undefined {
+  const groups = [...s.plan.groups].sort((a, b) => a.index - b.index);
+  const special = groups.find((g) => g.special && g.stopIds.includes(stopId));
+  if (special) return { index: special.index, colorKey: special.colorKey, special: special.special, loaded: false };
+  const specialIds = new Set(groups.filter((g) => g.special).flatMap((g) => g.stopIds));
+  const ordinary = (s.importedOrder ?? []).filter((id) => s.stops[id] && !specialIds.has(id));
+  const pos = ordinary.indexOf(stopId);
+  if (pos < 0) return undefined;
+  let start = 0;
+  for (const g of groups.filter((x) => !x.special)) {
+    if (pos < start + g.stopIds.length) return { index: g.index, colorKey: g.colorKey, loaded: false };
+    start += g.stopIds.length;
+  }
+  return undefined;
+}
+
 /** Sacola física: a registrada em "Carreguei o carro"; antes disso, a sacola planejada. */
 export function physicalBag(s: Session, stopId: string, packageId?: string): { index: number; colorKey: string; special?: string; loaded: boolean } | undefined {
   // A leitura da etiqueta registra onde o pacote foi guardado de fato.
@@ -463,6 +504,11 @@ export function physicalBag(s: Session, stopId: string, packageId?: string): { i
   if (rec) return { index: rec.bag, colorKey: rec.colorKey, loaded: !!s.carLoad };
   const b = s.carLoad?.find(x => x.stopIds.includes(stopId));
   if (b) return { index: b.index, colorKey: b.colorKey, loaded: true };
+  // As sacolas sao montadas pela sequencia da Shopee (a montagem que a
+  // entregadora segue). Otimizar a ordem das paradas nao pode renumerar as
+  // sacolas: senao a tela manda pegar na sacola errada.
+  const seq = sequenceBag(s, stopId);
+  if (seq) return seq;
   const g = groupOfStop(s, stopId);
   return g ? { index: g.index, colorKey: g.colorKey, special: g.special, loaded: false } : undefined;
 }

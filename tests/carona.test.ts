@@ -29,3 +29,34 @@ it('resumo da carona vai cifrado e volta igual, sem rastreio dos pacotes', async
   expect(back.current?.street).toBe(snap.current?.street);
   await expect(decryptSnapshot(cipher, Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'))).rejects.toThrow();
 });
+
+it('otimizar a ordem nao renumera a sacola montada pela sequencia', async () => {
+  const { physicalBag } = await import('../src/store/store');
+  const rows = [header, ...Array.from({ length: 20 }, (_, i) => [String(i + 1), 'BR' + (1000 + i), `Rua Exemplo ${i + 1}, ${10 + i}`, 'Ipatinga'])];
+  useStore.getState().loadImport(parseSheetRows(rows, 'exemplo'));
+  const s = useStore.getState().session!;
+  const target = s.importedOrder[15];
+  const before = physicalBag(s, target)?.index;
+  // Simula a otimizacao: a parada do meio vira a primeira e os grupos sao recortados pela nova ordem.
+  const order = [target, ...s.importedOrder.filter((id) => id !== target)];
+  let at = 0;
+  const groups = s.plan.groups.map((g) => {
+    const stopIds = order.slice(at, at + g.stopIds.length);
+    at += g.stopIds.length;
+    return { ...g, stopIds };
+  });
+  const optimized = { ...s, plan: { ...s.plan, order, groups } };
+  expect(physicalBag(optimized, target)?.index).toBe(before);
+  expect(before).toBeGreaterThan(1);
+});
+
+it('voltar para a montagem restaura ordem e sacolas da sequencia', () => {
+  const rows = [header, ...Array.from({ length: 20 }, (_, i) => [String(i + 1), 'BR' + (2000 + i), `Rua Montagem ${i + 1}, ${10 + i}`, 'Ipatinga'])];
+  useStore.getState().loadImport(parseSheetRows(rows, 'exemplo'));
+  const s0 = useStore.getState().session!;
+  useStore.setState({ session: { ...s0, montagemOrder: false, plan: { ...s0.plan, order: [...s0.importedOrder].reverse() } } });
+  useStore.getState().followMontagem();
+  const s = useStore.getState().session!;
+  expect(s.plan.order).toEqual(s.importedOrder);
+  expect(s.montagemOrder).toBe(true);
+});
