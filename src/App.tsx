@@ -31,10 +31,14 @@ function readHash(): Tab | null {
 export default function App() {
   const session = useStore((s) => s.session);
   const [tab, setTab] = useState<Tab>(() => readHash() ?? (session ? 'entregar' : 'importar'));
+  const [saved,setSaved] = useState('');
   const [storageOk,setStorageOk] = useState(storageAvailable);
   useEffect(() => {
     const failed = () => setStorageOk(false);
-    const ok = () => setStorageOk(true);
+    const ok = () => {
+      setStorageOk(true);
+      setSaved(new Date().toLocaleTimeString('pt-BR'));
+    };
     window.addEventListener('shosho-storage-error',failed);
     window.addEventListener('shosho-storage-ok',ok);
     return () => { window.removeEventListener('shosho-storage-error',failed); window.removeEventListener('shosho-storage-ok',ok); };
@@ -63,7 +67,7 @@ export default function App() {
     <div className="app">
       <header className="top">
         <b className="wordmark"><span className="brand-icon"><Icon name="nav" size={20}/></span>Sho<span>Sho</span></b>
-        <span className="city"><Icon name="pin" size={15}/>Ipatinga · v{__BUILD__}</span>
+        <span className="city"><Icon name="pin" size={15}/> {session && storageOk && saved ? '✓ Salvo neste aparelho · '+saved : 'Ipatinga · v'+__BUILD__}</span>
       </header>
       {!storageOk ? <div className="ss-save-err" role="alert">⚠ O iPhone não conseguiu salvar a última ação. Não feche a ShoSho: vá em Resumo e salve uma cópia de segurança agora.</div> : null}
       <main>

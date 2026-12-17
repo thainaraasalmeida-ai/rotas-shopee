@@ -1,12 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { colorOf } from '../../domain/colors';
 import { effectiveAddress } from '../../domain/address';
-import type { RoutePlan, Stop } from '../../domain/types';
-import { findNearby, fmtDrive, MAX_ACCURACY_M, type NearbyResult } from '../../services/nearby';
+import type { Stop } from '../../domain/types';
+import { sameStretch, fmtDrive, MAX_ACCURACY_M } from '../../services/nearby';
 import { optimizeRoute } from '../../services/pipeline';
-import { osrmProvider } from '../../services/routing/osrm';
-import type { LatLng } from '../../services/routing/types';
-import { isPending, physicalBag, plannedStopId, useStore } from '../../store/store';
+import { haversineMeters } from '../../services/routing/haversine';
+import type { Session } from '../../store/store';
+import { isPending, physicalBag, currentStopId, useStore } from '../../store/store';
 import '../shosho/shosho.css';
 
 const streetLine = (st: Stop) => { const a = effectiveAddress(st); return `${a.street}${a.number ? ', ' + a.number : ''}`; };
@@ -20,114 +20,90 @@ function Bag({ stopId }: { stopId: string }) {
   return <span className="ss-bag"><span className="ss-sw" style={{ ['--bc' as string]: c.bg }} />Sacola {b.index} · {c.name}</span>;
 }
 
-/** Aba "Perto de mim": consulta entregas pendentes de todas as sacolas a partir do GPS, sem mudar a rota salva. */
-export function NearbyScreen({ onGo }: { onGo: () => void }) {
-  const session = useStore(x => x.session)!;
-  const settings = useStore(x => x.settings);
-  const [busy, setBusy] = useState('');
-  const [warn, setWarn] = useState('');
-  const [res, setRes] = useState<NearbyResult | null>(null);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ plan: RoutePlan; base: typeof session; here: LatLng } | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  const plannedId = plannedStopId(session);
-  const planned = plannedId ? session.stops[plannedId] : undefined;
-  const detour = session.detour && isPending(session.stops[session.detour.stopId]) ? session.stops[session.detour.stopId] : undefined;
 
-  const locate = () => new Promise<GeolocationPosition>((ok, fail) => {
-    if (!('geolocation' in navigator)) return fail(new Error('Este aparelho não liberou o GPS para a ShoSho.'));
-    navigator.geolocation.getCurrentPosition(ok, e => fail(new Error(e.code === 1 ? 'A ShoSho não tem permissão para usar o GPS. Ative em Ajustes › Privacidade › Localização.' : 'O GPS não respondeu. Tente de novo em céu aberto.')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-  });
-
-  const search = async () => {
-    setWarn(''); setRes(null); setChosen(null); setPreview(null);
-    abort.current?.abort(); const ac = new AbortController(); abort.current = ac;
-    setBusy('Lendo o GPS do iPhone…');
-    let p: GeolocationPosition;
-    try { p = await locate(); } catch (e) { setBusy(''); setWarn(`${(e as Error).message} A rota salva continua igual.`); return; }
-    const acc = Math.round(p.coords.accuracy);
-    if (acc > MAX_ACCURACY_M) { setBusy(''); setWarn(`GPS impreciso agora (±${acc} m). Não dá para comparar as ruas com segurança. A rota salva continua igual. Tente de novo em alguns segundos, longe de prédios altos.`); return; }
-    const here = { lat: p.coords.latitude, lng: p.coords.longitude };
-    setBusy('Consultando o tempo de carro pelas ruas…');
+type Row={id:string;seconds:number;meters?:number;line:number};
+export function NearbyScreen({onGo}:{onGo:()=>void}){
+  const session=useStore(x=>x.session)!;
+  const [busy,setBusy]=useState('');
+  const [warn,setWarn]=useState('');
+  const [result,setResult]=useState<{rows:Row[];accuracy:number;base:Session;after:Session}|null>(null);
+  const abort=useRef<AbortController|null>(null);
+  useEffect(()=>()=>abort.current?.abort(),[]);
+  const current=currentStopId(session);
+  const planned=current && session.stops[current];
+  const pending=Object.values(session.stops).filter(isPending);
+  const valid=result?.after===session?result:null;
+  async function search(first?:string){
+    abort.current?.abort();
+    const ac=new AbortController();abort.current=ac;
+    const base=session;
+    setWarn('');setBusy('Localizando pelo GPS…');
     try {
-      setRes(await findNearby(useStore.getState().session!, here, acc, osrmProvider(settings.osrmUrl), ac.signal));
-    } catch (e) {
-      if (ac.signal.aborted) return;
-      setWarn(`Sem conexão com o serviço de ruas (${(e as Error).message}). Nada foi alterado: a rota salva continua igual. Siga a parada planejada e busque de novo quando a internet voltar.`);
-    } finally { setBusy(''); }
-  };
-
-  const recalc = async () => {
-    if (!res) return;
-    setWarn(''); setBusy('Montando a nova sequência a partir daqui…');
-    const base = useStore.getState().session!;
-    try {
-      const { plan } = await optimizeRoute(() => {}, undefined, res.here, undefined, false);
-      setPreview({ plan, base, here: res.here });
-    } catch (e) { setWarn(`${(e as Error).message}`); } finally { setBusy(''); }
-  };
-  const apply = () => {
-    const st = useStore.getState();
-    if (!preview || st.session !== preview.base) { setWarn('A rota mudou desde a prévia. Toque de novo em “Recalcular pendências daqui”.'); setPreview(null); return; }
-    st.setPlan(preview.plan);
-    st.addAudit({ at: Date.now(), kind: 'recalculo', stopId: preview.plan.order.find(id => isPending(preview.base.stops[id])) ?? '', justification: 'Pendências recalculadas pela aba Perto de mim', pendingStopIds: [] });
-    setPreview(null); setRes(null); onGo();
-  };
-
-  const doNow = (id: string) => { useStore.getState().startDetour(id); onGo(); };
-
-  return (
-    <div className="screen ss">
-      <h2 className="ss-h">Perto de mim</h2>
-
-      {detour ? <div className="ss-warnline">Fora da ordem agora: {streetLine(detour)}. Depois dela você volta para a parada planejada.</div> : null}
-
-      {planned ? <div className="ss-near-plan">
-        <span className="muted small">Sua próxima parada planejada</span>
-        <b>{streetLine(planned)}</b>
-        <span className="small">{effectiveAddress(planned).district} · <Bag stopId={planned.id} /> · {pendingLabels(planned).join(' ')}</span>
-        {res?.planned ? <span className="small">Daqui até ela: <b>{fmtDrive(res.planned.seconds)}</b> de carro</span> : null}
-      </div> : <div className="info">Não há parada planejada pendente.</div>}
-
-      <button className="ss-btn go" disabled={!!busy} onClick={search}>📍 Buscar pela minha localização</button>
-      {busy ? <div className="info small">{busy}</div> : null}
-      {warn ? <div className="ss-near-warn" role="alert">{warn}</div> : null}
-
-      {res ? <>
-        <div className="muted small">GPS ±{res.accuracy} m · tempos de carro pelas ruas (mão única, retornos e travessias da avenida). Não inclui o tempo de estacionar e entregar.</div>
-        {res.options.length === 0 ? <div className="info">Nenhuma outra entrega pendente com localização.</div> : null}
-        <ol className="ss-near">
-          {res.options.map((o, i) => {
-            const st = session.stops[o.stopId];
-            const open = chosen === o.stopId;
-            return <li key={o.stopId} className={'ss-near-card' + (open ? ' on' : '')}>
-              <div className="ss-near-top"><span className="ss-nnum">{i + 1}</span><b className="ss-near-time">{fmtDrive(o.seconds)}</b><span className="muted small"> de carro · {Math.round(o.straightMeters)} m em linha reta</span></div>
-              <div className="ss-near-street">{streetLine(st)}</div>
-              <div className="small">{effectiveAddress(st).district || '—'} · <Bag stopId={st.id} /></div>
-              <div className="ss-near-pk">{pendingLabels(st).map(l => <span key={l}>{l}</span>)}</div>
-              {o.roundabout ? <div className="ss-near-flag warn">Parece perto no mapa, mas pelas ruas exige dar a volta ({(o.roadMeters / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km).</div> : null}
-              {o.sameStreet.length ? <div className="ss-near-flag same">Mesma rua: mais {o.sameStreet.length} entrega{o.sameStreet.length > 1 ? 's' : ''} neste trecho — {o.sameStreet.map(id => { const x = session.stops[id]; const b = physicalBag(session, id); return `nº ${effectiveAddress(x).number || 's/n'}${b ? ` (sacola ${b.index})` : ''}`; }).join(', ')}</div> : null}
-              {res.planned && o.viaSeconds !== undefined ? <div className="ss-near-cmp">
-                <span>Direto para a planejada<b>{fmtDrive(res.planned.seconds)}</b></span>
-                <span>Fazendo esta antes<b>{fmtDrive(o.viaSeconds)}</b></span>
-                <span className="dv">Desvio estimado ao volante<b>+{fmtDrive(o.detourSeconds ?? 0)}</b></span>
-              </div> : null}
-              {!open ? <button className="ss-btn ghost" onClick={() => setChosen(o.stopId)}>Fazer esta agora</button> : <div className="ss-near-go">
-                <div>Tire da <Bag stopId={st.id} />: <b>{pendingLabels(st).join(' ')}</b></div>
-                <div className="small muted">Depois desta entrega, a ShoSho volta para {planned ? streetLine(planned) : 'a sequência planejada'}.</div>
-                <div className="ss-row2"><button className="ss-btn go" onClick={() => doNow(o.stopId)}>Peguei · ir para ela</button><button className="ss-btn ghost" onClick={() => setChosen(null)}>Cancelar</button></div>
-              </div>}
-            </li>;
-          })}
-        </ol>
-
-        {!preview ? <button className="ss-btn ghost" disabled={!!busy} onClick={recalc}>Recalcular pendências daqui</button> : <div className="ss-near-preview">
-          <b>Prévia da nova sequência</b>
-          <span className="small muted">Ao volante: {fmtDrive(preview.plan.totalSeconds ?? 0)} para todas as pendências. As sacolas continuam onde você guardou; entregas e baixas ficam como estão.{session.pinnedLast?.length ? ` ${session.pinnedLast.length} entrega(s) fixada(s) continuam no final.` : ''}</span>
-          <ol className="ss-near-list">{preview.plan.order.filter(id => isPending(preview.base.stops[id])).slice(0, 5).map(id => <li key={id}><b>{streetLine(session.stops[id])}</b> · {effectiveAddress(session.stops[id]).district} · <Bag stopId={id} /></li>)}</ol>
-          <div className="ss-row2"><button className="ss-btn go" onClick={apply}>Aplicar nova sequência</button><button className="ss-btn ghost" onClick={() => setPreview(null)}>Manter a rota atual</button></div>
-        </div>}
-      </> : null}
-    </div>
-  );
+      if(!navigator.geolocation)throw new Error('Ative a localização neste aparelho.');
+      const p=await new Promise<GeolocationPosition>((ok,fail)=>navigator.geolocation.getCurrentPosition(ok,
+        e=>fail(new Error(e.code===1?'Permita o acesso à localização.':'GPS indisponível. Tente novamente.')),
+        {enableHighAccuracy:true,timeout:15000,maximumAge:0}));
+      ac.signal.throwIfAborted();
+      const accuracy=Math.ceil(p.coords.accuracy);
+      if(!Number.isFinite(accuracy)||accuracy>MAX_ACCURACY_M)throw new Error('GPS impreciso. Tente de novo em local aberto.');
+      const here={lat:p.coords.latitude,lng:p.coords.longitude};
+      const rows:Row[]=[];
+      const check=()=>{if(useStore.getState().session!==base)throw new Error('As entregas mudaram. Busque novamente.');};
+      check();
+      const {plan}=await optimizeRoute(x=>setBusy(x.step),ac.signal,here,first,false,(stops,times,distances)=>{
+        stops.forEach((st,i)=>rows.push({id:st.id,seconds:times[i],meters:distances?.[i],line:haversineMeters(here,st.geo!)}));
+      });
+      ac.signal.throwIfAborted();check();
+      rows.sort((a,b)=>a.seconds-b.seconds||a.line-b.line);
+      const next=plan.order.find(id=>isPending(base.stops[id]));
+      if(!next)throw new Error('Sem entregas pendentes.');
+      useStore.setState({session:{...base,plan,cursor:next,detour:undefined,
+        skipped:base.skipped.filter(id=>id!==next),
+        audit:[...base.audit,{at:Date.now(),kind:'recalculo',stopId:next,justification:'Perto de mim · GPS ±'+accuracy+' m',pendingStopIds:[]}]}});
+      setResult({rows,accuracy,base,after:useStore.getState().session!});
+    }catch(e){
+      if(!ac.signal.aborted)setWarn((e as Error).message+' Nenhuma alteração foi aplicada nesta busca.');
+    }finally{if(!ac.signal.aborted)setBusy('');}
+  }
+  function undo(){
+    if(!valid||useStore.getState().session!==valid.after)return;
+    useStore.setState({session:{...valid.base,audit:[...session.audit,{at:Date.now(),kind:'recalculo',stopId:current||'',justification:'Sequência anterior restaurada',pendingStopIds:[]}]}});
+    setResult(null);setWarn('Sequência anterior restaurada.');
+  }
+  return <div className="screen ss">
+    <h2 className="ss-h">Perto de mim</h2>
+    <p className="small">Atualiza todas as pendências a partir do GPS. Mantém as sacolas, as baixas e as paradas fixadas no fim.</p>
+    <button className="ss-btn go" disabled={!!busy||!pending.length} onClick={()=>search()}>Buscar e recalcular daqui</button>
+    {busy && <div role="status" className="info">{busy}</div>}
+    {warn && <div role="alert" className="ss-near-warn">{warn}</div>}
+    {!pending.length?<p>Rota concluída.</p>:null}
+    {planned&&isPending(planned)&&<section className="ss-near-plan">
+      <span>{valid?'Rota atualizada · '+valid.rows.length+' paradas · GPS ±'+valid.accuracy+' m':'Parada atual'}</span>
+      <b>{streetLine(planned)}</b>
+      <span>{pendingLabels(planned).join(' ')} · <Bag stopId={planned.id}/></span>
+      <button className="ss-btn go" disabled={!!busy} onClick={onGo}>Ir para entrega</button>
+      {valid&&<button className="ss-btn ghost" disabled={!!busy} onClick={undo}>Desfazer recálculo</button>}
+    </section>}
+    {valid&&<>
+      <details><summary>Ver nova sequência de entrega</summary>
+        <ol>{session.plan.order.filter(id=>isPending(session.stops[id])).map(id=><li key={id}>{streetLine(session.stops[id])} · <Bag stopId={id}/></li>)}</ol>
+      </details>
+      <h3>Mais próximas de carro</h3>
+      <p className="small">Por tempo desde a última busca. A sequência considera o trajeto inteiro.</p>
+      <ol className="ss-near">{valid.rows.map((row,i)=>{
+        const st=session.stops[row.id], same=sameStretch(session,row.id);
+        return <li className="ss-near-card" key={row.id}>
+          <div className="ss-near-top"><span className="ss-nnum">{i+1}</span><b>{fmtDrive(row.seconds)}</b>
+          <span>{row.meters?Math.round(row.meters)+' m pelas ruas':Math.round(row.line)+' m em linha reta'}</span></div>
+          <div className="ss-near-street">{streetLine(st)}</div>
+          <div>{effectiveAddress(st).district} · <Bag stopId={st.id}/></div>
+          <div className="ss-near-pk">{pendingLabels(st).map((label,j)=><span key={j}>{label}</span>)}</div>
+          {!!row.meters&&row.meters>2.5*row.line+250&&<div className="ss-near-flag warn">O caminho de carro exige uma volta.</div>}
+          {!!same.length&&<div className="ss-near-flag same">Nesta rua, até 300 m em linha reta: {same.map(id=>'nº '+effectiveAddress(session.stops[id]).number+' · sacola '+(physicalBag(session,id)?.index??'?')).join(', ')}</div>}
+          {row.id===current?<b>Próxima entrega</b>:session.pinnedLast?.includes(row.id)?<b>Fixada para o fim</b>:
+            <button className="ss-btn ghost" disabled={!!busy} onClick={()=>search(row.id)}>Começar aqui e recalcular</button>}
+        </li>;
+      })}</ol>
+    </>}
+  </div>;
 }

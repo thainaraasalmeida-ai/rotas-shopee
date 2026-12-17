@@ -92,7 +92,7 @@ function runInWorker(stops: Stop[], located: Stop[], matrix: TravelMatrix, opts:
 }
 
 /** Matriz de tempos pela malha viária e otimização global. */
-export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: AbortSignal, start?: LatLng & { label?: string }, first?: string, apply = true): Promise<{ plan: RoutePlan }> {
+export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: AbortSignal, start?: LatLng & { label?: string }, first?: string, apply = true, nearby?: (stops:Stop[], seconds:number[], meters?:number[])=>void): Promise<{ plan: RoutePlan }> {
   const { session, settings, setPlan } = useStore.getState();
   if (!session) throw new Error('Nenhuma rota importada.');
   signal?.throwIfAborted();
@@ -100,7 +100,7 @@ export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: 
   const stops = all.filter(isPending);
   const located = stops.filter((s) => s.geo);
   if (located.length !== stops.length) throw new Error(`Faltam localizar ${stops.length - located.length} parada(s). A ordem atual foi mantida.`);
-  if (located.length < 2) throw new Error('Localize os endereços antes de otimizar (mínimo 2 paradas com localização).');
+  if (located.length < (nearby ? 1 : 2)) throw new Error('Localize os endereços antes de otimizar (mínimo 2 paradas com localização).');
   const points: LatLng[] = located.map((s) => ({ lat: s.geo!.lat, lng: s.geo!.lng }));
   if (start) points.push({ lat: start.lat, lng: start.lng });
 
@@ -118,23 +118,37 @@ export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: 
     const si = points.length - 1;
     fromStart = matrix.durations[si].slice(0, si);
     fromStartMeters = matrix.distances?.[si]?.slice(0, si);
+    nearby?.(located, fromStart, fromStartMeters);
     matrix = { ...matrix, durations: matrix.durations.slice(0, si).map((r) => r.slice(0, si)) };
   }
   onProgress({ step: 'Otimizando a sequência de todas as paradas', done: 0, total: 1 });
-  const plan = await runInWorker(stops, located, matrix, { groupCount: settings.groupCount, importedOrder: session.importedOrder, fromStart, fromStartMeters, firstDistrict: session.firstDistrict, first, last:session.pinnedLast, exclude: Object.keys(session.specials ?? {}) });
+  const plan = await runInWorker(stops, located, matrix, { groupCount: settings.groupCount, importedOrder: session.importedOrder, fromStart, fromStartMeters, firstDistrict: nearby ? undefined : session.firstDistrict, first, last:session.pinnedLast, exclude: Object.keys(session.specials ?? {}) });
   signal?.throwIfAborted();
   const latest = useStore.getState().session;
   if (latest !== session || useStore.getState().settings !== settings) throw new Error('A rota mudou durante o cálculo. Recalcule as pendências.');
   if (start) { plan.start = { lat: start.lat, lng: start.lng, label: start.label ?? 'Posição atual' }; plan.notes.unshift(`Saída: ${plan.start.label}. O trajeto até a primeira entrega entrou no cálculo.`); }
   // Respeita as paradas marcadas para a saída do bairro em qualquer recálculo.
   for (const id of session.exitOfDistrict ?? []) {
-    if (!session.stops[id] || !isPending(session.stops[id])) continue;
+    if (!session.stops[id] || !isPending(session.stops[id]) || (nearby && (id===first || session.pinnedLast?.includes(id)))) continue;
     const moved = moveToDistrictExit(plan.order, plan.groups, session.stops, id);
     if (moved?.changed) { plan.order = moved.order; plan.groups = moved.groups; }
   }
+  if (nearby) {
+    const end=new Set(session.pinnedLast);
+    const skipped=new Set(session.skipped);
+    const priority=(id:string)=>(end.has(id)?2:0)+(skipped.has(id)?1:0);
+    plan.order.sort((a,b)=>priority(a)-priority(b));
+    if(first && !end.has(first)) plan.order=[first,...plan.order.filter(id=>id!==first)];
+    const indices=plan.order.map(id=>located.findIndex(st=>st.id===id));
+    if(new Set(indices).size!==located.length || indices.includes(-1) || indices.length!==located.length) throw new Error('Confira a sequência das paradas.');
+    const legs=indices.map((n,i)=>i?matrix.durations[indices[i-1]][n]:fromStart?.[n]??0);
+    plan.totalSeconds=legs.reduce((a,b)=>a+b,0);
+    plan.firstSeconds=legs[0];
+    plan.legSeconds=Object.fromEntries(plan.order.map((id,i)=>[id,legs[i]]));
+  }
   const completed = all.filter(stop => !isPending(stop));
   plan.order = [...completed.map(stop => stop.id), ...plan.order];
-  if (session.carLoad) {
+  if (session.carLoad || (nearby && session.plan.groups.length)) {
     plan.groups = session.plan.groups;
   }
   if (!apply) { onProgress({ step: 'Prévia pronta', done: 1, total: 1 }); return { plan }; }
