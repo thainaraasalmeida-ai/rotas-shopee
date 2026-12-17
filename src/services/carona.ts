@@ -55,7 +55,7 @@ export function loadShare(sessionId: string): CaronaShare | null {
   } catch { return null; }
 }
 export function createShare(sessionId: string): CaronaShare {
-  const share = { sessionId, topic: `shosho-${randomToken(18)}`, key: randomToken(32) };
+  const share = { sessionId, topic: `shosho-${randomToken(12)}`, key: randomToken(16) };
   try { localStorage.setItem(LS_KEY, JSON.stringify(share)); } catch { /* segue sem salvar */ }
   return share;
 }

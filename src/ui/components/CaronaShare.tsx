@@ -56,6 +56,7 @@ export function CaronaShare() {
           <input readOnly value={shareLink(share)} onFocus={(e) => e.target.select()} aria-label="Link para o Thiago navegar" />
           <div className="row wrap">
             <button className="btn small" onClick={async () => { await navigator.clipboard.writeText(shareLink(share)); setStatus('Link copiado. Manda para o Thiago no WhatsApp.'); }}>Copiar link</button>
+            <a className="btn small" href={shareLink(share)} target="_blank" rel="noopener noreferrer">Abrir tela do Thiago</a>
             <button className="btn small danger" onClick={stop}>Encerrar compartilhamento</button>
           </div>
           {status ? <div className="small" role="status">{status}</div> : null}
