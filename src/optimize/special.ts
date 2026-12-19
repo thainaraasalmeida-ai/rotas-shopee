@@ -66,3 +66,22 @@ export function checkIntegrity(stops: Record<string, Stop>, groups: Group[]): In
   const groupedPackages = groups.reduce((s, g) => s + g.stopIds.reduce((n, id) => n + (stops[id]?.packages.length ?? 0), 0), 0);
   return { ok: !duplicates.length && !missing.length && groupedPackages === totalPackages, totalPackages, groupedPackages, groups: groups.length, duplicates, missing };
 }
+
+// Numera os trechos na ordem de visita. Um ponto exclusivo entre duas
+// entregas comuns fecha a sacola anterior para não precisar reabri-la.
+export function numberByVisit(order: string[], groups: Group[]): Group[] {
+  const owner = new Map(groups.flatMap(g => g.stopIds.map(id => [id, g] as const)));
+  const result: Group[] = [];
+  let previous: Group | undefined;
+  for (const id of order) {
+    const g = owner.get(id);
+    if (!g) throw new Error('Há uma parada sem sacola. Recalcule a rota.');
+    if (g !== previous) {
+      const index = result.length + 1;
+      result.push({ ...g, index, colorKey: groupColorKey(index), stopIds: [] });
+    }
+    result[result.length - 1].stopIds.push(id);
+    previous = g;
+  }
+  return result;
+}

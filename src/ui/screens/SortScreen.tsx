@@ -5,7 +5,7 @@ import { effectiveAddress, formatAddress } from '../../domain/address';
 import { colorOf } from '../../domain/colors';
 import type { Group, Stop } from '../../domain/types';
 import { checkIntegrity } from '../../optimize/special';
-import { pendingVisits, physicalBag, canPrepareBags, collectionSuggestions, useStore } from '../../store/store';
+import { inProgress, pendingVisits, physicalBag, canPrepareBags, collectionSuggestions, useStore } from '../../store/store';
 import { Chips, MethodBanner, Modal } from '../components/common';
 import { CarLoading } from '../components/CarLoading';
 import { ScanSort } from '../components/ScanSort';
@@ -82,7 +82,7 @@ function BagsList() {
             return (
               <div key={h.stopId} className="hit" style={{ background: c.bg, color: c.fg }}>
                 <div className="hit-label">{isExtraQuery ? '+N' : `#${query}`}</div>
-                <div className="hit-group">GRUPO {g.index} — {c.name.toUpperCase()}{g.special ? ' · PONTO DE COLETA' : ''}</div>
+                <div className="hit-group">SACOLA {g.index} — {c.name.toUpperCase()}{g.special ? ' · PONTO DE COLETA' : ''}</div>
                 <div className="hit-addr">{formatAddress(effectiveAddress(st), false)}</div>
                 <Chips packages={st.packages} highlight={`#${query}`} />
               </div>
@@ -97,7 +97,7 @@ function BagsList() {
           : `Conferência falhou: ${integrity.groupedPackages} pacotes nos grupos × ${integrity.totalPackages} na rota.${integrity.duplicates.length ? ` ${integrity.duplicates.length} endereço(s) em mais de um grupo.` : ''}${integrity.missing.length ? ` ${integrity.missing.length} endereço(s) sem grupo.` : ''}`}
       </div>
 
-      {suggestions.map((id) => {
+      {!inProgress(session) && suggestions.map((id) => {
         const st = session.stops[id];
         return (
           <div key={id} className="warn">
@@ -110,7 +110,8 @@ function BagsList() {
         );
       })}
 
-      {regular.map((g) => {
+      {session.plan.groups.map((g) => {
+        if (g.special) return <SpecialGroupCard key={g.index} group={g} stop={session.stops[g.stopIds[0]]} position={session.plan.order.indexOf(g.stopIds[0]) + 1} total={session.plan.order.length} threshold={threshold} />;
         const c = colorOf(g.colorKey);
         const stops = g.stopIds.map((id) => session.stops[id]);
         const pk = stops.reduce((s, x) => s + x.packages.length, 0);
@@ -126,7 +127,7 @@ function BagsList() {
                     <div key={st.id} className="sortrow">
                       <div className="row between">
                         <span className="muted small">{formatAddress(effectiveAddress(st), false)}</span>
-                        <button className="btn small" onClick={() => setConfirmMark(st.id)}>Ponto de coleta</button>
+                        <button className="btn small" disabled={inProgress(session)} onClick={() => setConfirmMark(st.id)}>Ponto de coleta</button>
                       </div>
                       <Chips packages={st.packages} />
                     </div>
@@ -136,7 +137,7 @@ function BagsList() {
           </section>
         );
       })}
-      {special.map((g) => <SpecialGroupCard key={g.index} group={g} stop={session.stops[g.stopIds[0]]} position={session.plan.order.indexOf(g.stopIds[0]) + 1} total={session.plan.order.length} threshold={threshold} />)}
+
 
       <div className="muted small">Toque no grupo para ver os endereços. Em cada endereço, "Ponto de coleta" cria um grupo exclusivo para ele.</div>
       <MethodBanner method={session.plan.method} stale={session.plan.stale} />
@@ -156,7 +157,7 @@ function BagsList() {
 }
 
 function SpecialGroupCard({ group, stop, position, total, threshold }: { group: Group; stop: Stop; position: number; total: number; threshold: number }) {
-  const { toggleSeparated, setAllSeparated, setSpecial } = useStore();
+  const { toggleSeparated, setAllSeparated, setSpecial, session } = useStore();
   const [undo, setUndo] = useState(false);
   const c = colorOf(group.colorKey);
   const sep = stop.packages.filter((p) => p.separated).length;
@@ -165,7 +166,7 @@ function SpecialGroupCard({ group, stop, position, total, threshold }: { group: 
   return (
     <section className="group special" style={{ borderColor: c.bg }}>
       <div className="group-head" style={{ background: c.bg, color: c.fg }}>
-        <span>GRUPO {group.index} — {c.name.toUpperCase()}</span>
+        <span>SACOLA {group.index} — {c.name.toUpperCase()}</span>
         <small>PONTO DE COLETA · {all} pacotes · {group.special === 'auto' ? `automático (≥ ${threshold})` : 'marcado por você'}</small>
       </div>
       <div className="group-body stack">
@@ -185,7 +186,7 @@ function SpecialGroupCard({ group, stop, position, total, threshold }: { group: 
         <button className="btn primary big" onClick={() => { useStore.getState().startDetour(stop.id); location.hash = '#entregar'; }}>Começar por esta sacola ({all} pacotes)</button>
         <div className="row wrap">
           <button className="btn small" onClick={() => setAllSeparated(stop.id, !done)}>{done ? 'Desmarcar todos' : 'Marcar todos como separados'}</button>
-          <button className="btn small" onClick={() => setUndo(true)}>Não é ponto de coleta</button>
+          <button className="btn small" disabled={!!session && inProgress(session)} onClick={() => setUndo(true)}>Não é ponto de coleta</button>
         </div>
       </div>
       <Modal open={undo} title="Desfazer grupo especial?" onClose={() => setUndo(false)}>

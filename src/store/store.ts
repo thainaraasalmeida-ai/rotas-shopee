@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { addressKey, effectiveAddress } from '../domain/address';
 import type { Address, AuditEntry, GeoPoint, ImportIssue, ImportResult, PackageStatus, PropertyType, RoutePlan, Stop } from '../domain/types';
 import { importedPlan } from '../optimize/plan';
-import { detectCollectionPoints, regroup, type SpecialKind } from '../optimize/special';
+import { detectCollectionPoints, numberByVisit, regroup, type SpecialKind } from '../optimize/special';
 import { parseBackup, safeStorage } from './persistence';
 import { moveToDistrictExit } from '../optimize/districtExit';
 import { combineTracking } from '../importers/combine';
@@ -167,12 +167,14 @@ export const useStore = create<State>()(
         const s = get().session;
         if (!s) return;
         // Grupos especiais são preservados em qualquer recálculo.
-        const groups = plan.groups === s.plan.groups ? s.plan.groups : regroup(plan.order, plan.groups, s.specials ?? {});
+        const grouped = regroup(plan.order, plan.groups, s.specials ?? {});
+        const groups = inProgress(s) ? s.plan.groups :
+          plan.bagsByRoute ? numberByVisit(plan.order, grouped) : grouped;
         set({ session: { ...s, plan: { ...plan, groups }, montagemOrder: false, cursor: undefined, detour: undefined } });
       },
       followMontagem() {
         const s = get().session;
-        if (!s) return;
+        if (!s || inProgress(s)) return;
         const known = new Set(Object.keys(s.stops));
         const order = [...(s.importedOrder ?? []).filter((id) => known.has(id)), ...Object.keys(s.stops).filter((id) => !(s.importedOrder ?? []).includes(id))];
         const groups = montagemGroups(s);
@@ -190,7 +192,7 @@ export const useStore = create<State>()(
       },
       setSpecial(stopId, on) {
         const s = get().session;
-        if (!s) return;
+        if (!s || inProgress(s)) return;
         const specials = { ...(s.specials ?? {}) };
         let declined = s.specialDeclined ?? [];
         const learned = { ...get().learnedCollectionPoints };
@@ -205,12 +207,13 @@ export const useStore = create<State>()(
           if (!declined.includes(stopId)) declined = [...declined, stopId];
           delete learned[key];
         }
-        const groups = regroup(s.plan.order, s.plan.groups, specials);
+        const updated = regroup(s.plan.order, s.plan.groups, specials);
+        const groups = s.plan.bagsByRoute ? numberByVisit(s.plan.order, updated) : updated;
         set({ learnedCollectionPoints: learned, session: { ...s, specials, specialDeclined: declined, plan: { ...s.plan, groups } } });
       },
       applyAutoSpecials() {
         const s = get().session;
-        if (!s) return;
+        if (!s || inProgress(s)) return;
         if (s.source === 'pdf' && s.plan.method === 'importado' && s.specials === undefined) {
           set({ session: { ...s, specials: {}, specialDeclined: [], suggestionsDismissed: [] } });
           return;
@@ -218,7 +221,8 @@ export const useStore = create<State>()(
         const specials: Record<string, SpecialKind> = {};
         for (const [id, k] of Object.entries(s.specials ?? {})) if (k === 'manual') specials[id] = k;
         for (const id of detectCollectionPoints(Object.values(s.stops), get().settings.collectionThreshold, s.specialDeclined ?? [])) if (!specials[id]) specials[id] = 'auto';
-        const groups = regroup(s.plan.order, s.plan.groups, specials);
+        const updated = regroup(s.plan.order, s.plan.groups, specials);
+        const groups = s.plan.bagsByRoute ? numberByVisit(s.plan.order, updated) : updated;
         set({ session: { ...s, specials, specialDeclined: s.specialDeclined ?? [], suggestionsDismissed: s.suggestionsDismissed ?? [], plan: { ...s.plan, groups } } });
       },
       dismissSuggestion(stopId) {
@@ -300,13 +304,13 @@ export const useStore = create<State>()(
       leaveForDistrictExit(stopId) {
         const s = get().session;
         if (!s) return 'Nenhuma rota.';
-        if (s.carLoad) return 'O carro já foi carregado. Use “Perto de mim” para mudar a ordem sem trocar as sacolas.';
+        if (inProgress(s)) return 'A separação já começou. Use “Perto de mim” para mudar a ordem sem trocar as sacolas.';
         const r = moveToDistrictExit(s.plan.order, s.plan.groups, s.stops, stopId, id => isPending(s.stops[id]));
         if (!r) return 'Esta é a única parada deste bairro.';
         const exitOfDistrict = [...new Set([...(s.exitOfDistrict ?? []), stopId])];
         const st = s.stops[stopId];
         const note = `${st.original.street}, ${st.original.number} ficou para a saída de ${st.original.district || 'seu bairro'}.`;
-        set({ session: { ...s, exitOfDistrict, cursor: undefined, plan: { ...s.plan, order: r.order, groups: r.groups, notes: [note, ...s.plan.notes.filter(n => n !== note)] } } });
+        set({ session: { ...s, exitOfDistrict, cursor: undefined, plan: { ...s.plan, order: r.order, groups: s.plan.bagsByRoute ? numberByVisit(r.order, r.groups) : r.groups, notes: [note, ...s.plan.notes.filter(n => n !== note)] } } });
         get().addAudit({ at: Date.now(), kind: 'correcao', stopId, justification: 'Deixar para a saída deste bairro', pendingStopIds: [] });
         return undefined;
       },
@@ -350,6 +354,7 @@ export const useStore = create<State>()(
         const s = get().session;
         if (!s || !s.stops[stopId] || !isPending(s.stops[stopId])) return;
         const planned = currentStopId(s);
+        if (planned === stopId) return;
         set({ session: { ...s, detour: { stopId, startedAt: Date.now() }, cursor: s.detour ? s.cursor : planned } });
         get().addAudit({ at: Date.now(), kind: 'desvio', stopId, justification: 'Feita agora fora da ordem; depois volta para a sequência planejada', pendingStopIds: planned ? [planned] : [] });
       },
@@ -394,13 +399,17 @@ export const useStore = create<State>()(
     {
       name: 'rotas-shopee-v1',
       storage: createJSONStorage(() => safeStorage),
-      version: 2,
+      version: 3,
       // v1 → v2: mantém rota e progresso; os pontos de coleta são calculados ao abrir (applyAutoSpecials).
       migrate: (persisted, version) => {
         const st = (persisted ?? {}) as Partial<State>;
         if (version < 2) {
           st.settings = { ...(st.settings as Settings), collectionThreshold: 10 };
           st.learnedCollectionPoints = st.learnedCollectionPoints ?? {};
+        }
+        const s = st.session;
+        if (s?.plan.bagsByRoute && !inProgress(s) && s.plan.order.every(id => s.plan.groups.some(g => g.stopIds.includes(id)))) {
+          s.plan.groups = numberByVisit(s.plan.order, s.plan.groups);
         }
         return st as State;
       },

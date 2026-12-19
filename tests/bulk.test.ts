@@ -27,12 +27,17 @@ it('começa pelo maior ponto, visita vizinhos acessíveis e só então corta as 
   try { await optimizeRoute(()=>{}); } finally { vi.unstubAllGlobals(); }
   const built = useStore.getState().session!;
   expect(pendingVisits(built).slice(0,3)).toEqual([ids[4],ids[5],ids[3]]);
-  expect(physicalBag(built,ids[5])?.index).toBe(1);
-  expect(shareOrder(built)).toMatch(/Sacola \d+ especial .*25 volumes\n1ª · #5 \+24/);
+  expect(physicalBag(built,ids[5])?.index).toBe(2);
+  expect(shareOrder(built)).toMatch(/Sacola 1 especial .*25 volumes\n1ª · #5 \+24/);
+  expect(built.plan.groups[0].stopIds).toEqual([ids[4]]);
+  expect(built.plan.groups.flatMap(g=>g.stopIds)).toEqual(built.plan.order);
+  expect(built.plan.groups.map(g=>g.index)).toEqual(built.plan.groups.map((_,i)=>i+1));
   const bags = carLoading(built);
   useStore.getState().saveCarLoad(bags.map(b=>b.group));
   const loaded = useStore.getState().session!;
+  useStore.getState().setPlan({...loaded.plan,order:[...loaded.plan.order].reverse()});
+  expect(useStore.getState().session!.plan.groups).toBe(loaded.plan.groups);
   expect(bulkStart(loaded)).toBeUndefined();
   expect(pendingVisits(loaded)[0]).toBe(ids[4]);
-  expect(physicalBag(loaded,ids[5])?.index).toBe(1);
+  expect(physicalBag(loaded,ids[5])?.index).toBe(2);
 });

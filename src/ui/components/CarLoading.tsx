@@ -10,11 +10,7 @@ import { fmtMin } from './common';
 
 const tag = (p: Package): string => (p.extra ? `${p.label}${p.tracking || p.trackingSuffix ? ` …${(p.tracking ?? p.trackingSuffix)!.slice(-5)}` : ''}` : p.label);
 
-/**
- * Carregar o carro, na ordem em que as sacolas entram no porta-malas:
- * primeiro a do fundo (última a ser usada), por último a da abertura (primeira entrega).
- * Dentro de cada sacola: de baixo para cima; o pacote da próxima entrega fica por cima.
- */
+/** Mostra a ordem de visita. O registro físico continua na ordem de carregamento. */
 export function CarLoading({ session: s }: { session: Session }) {
   const data = useMemo(() => {
     try { return { bags: carLoading(s) }; } catch (e) { return { error: (e as Error).message }; }
@@ -62,23 +58,22 @@ export function CarLoading({ session: s }: { session: Session }) {
         <span className={integ.ok ? 'ss-ok' : 'ss-no'}>{integ.ok ? `✔ ${totalPk} pacotes pendentes, cada um em uma sacola só` : '✖ Há pacote em duas sacolas ou sem sacola — confira antes de carregar'}</span>
         {[...stretches].filter(([,r]) => r.starts.length > 1).map(([key,r]) =>
           <span key={key} className="ss-wa">Retorno previsto em {r.street} · trechos começam nas paradas {r.starts.join(', ')}. Confira antes de carregar.</span>)}
-        <span>EcoSport · 1 e 2 na frente, 3 a 6 atrás, 7 em diante e especiais no porta-malas. Prenda os volumes sem bloquear os airbags.</span>
+        <span>Sacolas em ordem de entrega. Deixe a primeira acessível. Especiais sempre no porta-malas. Demais sacolas · 1 e 2 na frente, 3 a 6 atrás, 7 em diante no porta-malas. Prenda os volumes sem bloquear os airbags.</span>
         {(() => { const sortedAll = Object.values(s.stops).flatMap(st => st.packages.filter(p => p.status === 'pending')); const n = sortedAll.filter(p => s.sorted?.[p.id]).length; const off = bags.flatMap(b => b.visits.flatMap(v => v.packages.filter(p => s.sorted?.[p.id] && s.sorted[p.id].bag !== b.group.index).map(p => `${p.label} (está na ${s.sorted![p.id].bag})`))); return <>{n ? <span>{n} de {sortedAll.length} pacotes já separados por leitura.</span> : null}{off.length ? <span className="ss-wa">• {off.length} pacote(s) foram guardados em outra sacola antes desta sequência: {off.slice(0, 6).join(', ')}{off.length > 6 ? '…' : ''}. Em Entregar vale a sacola onde você guardou.</span> : null}</>; })()}
         {s.carLoad && !matches ? <span className="ss-wa">• A sequência mudou depois do carregamento. Em Entregar continua aparecendo a sacola onde você guardou cada pacote.</span> : null}
       </div>
 
       <div className="ss-trunk">
-        {bags.map((b, i) => {
+        {[...bags].reverse().map((b, i) => {
           const c = colorOf(b.group.colorKey);
-          const isBottom = i === 0;
-          const isDoor = i === bags.length - 1;
+          const isDoor = i === 0;
           const count = b.visits.reduce((n, v) => n + v.packages.length, 0);
-          const expanded = open === b.group.index || (open === null && isBottom);
+          const expanded = open === b.group.index || (open === null && isDoor);
           const hoods = [...new Set(b.visits.map(v => effectiveAddress(v.stop).district).filter(Boolean))].join(', ');
           const top = b.visits[0];
           const stored = b.visits.reduce((n, v) => n + v.packages.filter(p => s.sorted?.[p.id]?.bag === b.group.index).length, 0);
           return (
-            <section key={b.group.index} className={`ss-load ${isDoor ? 'first' : ''}`} data-step={i + 1} style={{ ['--bc' as string]: c.bg }}>
+            <section key={b.group.index} className={`ss-load ${isDoor ? 'first' : ''}`} data-step={b.group.index} style={{ ['--bc' as string]: c.bg }}>
               <button className="ss-load-h" onClick={() => setOpen(expanded ? -1 : b.group.index)} aria-expanded={expanded}>
                 <span className="ss-sw" />
                 <span className="ttl">
@@ -92,10 +87,10 @@ export function CarLoading({ session: s }: { session: Session }) {
               {expanded ? (
                 <div className="ss-load-b">
                   <button className="ss-btn go" style={{ width: '100%', marginBottom: 8 }} onClick={() => { useStore.getState().startDetour(top.stop.id); location.hash = '#entregar'; }}>Começar por esta sacola ({count} pacotes)</button>
-                  <div className="ss-pk-hint" style={{ margin: '0 0 4px' }}>De baixo para cima. Os pacotes de cada parada vão juntos. Começando por ela, depois a ShoSho volta sozinha para a ordem planejada.</div>
-                  {[...b.visits].reverse().map((v, j, arr) => {
+                  <div className="ss-pk-hint" style={{ margin: '0 0 4px' }}>Ordem de entrega. Deixe a primeira parada por cima. Começando por ela, depois a ShoSho volta sozinha para a ordem planejada.</div>
+                  {b.visits.map((v, j) => {
                     const a = effectiveAddress(v.stop);
-                    const isTop = j === arr.length - 1;
+                    const isTop = j === 0;
                     return (
                       <div key={v.stop.id} className="ss-lrow" style={{ cursor: 'default' }}>
                         <span className="nums">{v.packages.map(p => { const r = s.sorted?.[p.id]; return <span key={p.id} className={'ss-pkc ' + (!r ? 'no' : r.bag === b.group.index ? 'ok' : 'off')}>{r ? (r.bag === b.group.index ? '✓ ' : `⚠ na ${r.bag} · `) : ''}{tag(p)}</span>; })}</span>
