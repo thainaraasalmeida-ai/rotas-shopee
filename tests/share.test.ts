@@ -10,7 +10,7 @@ it('compartilha a sequência atual com a sacola física e os adicionais restante
  const text=shareOrder(s);
  expect(text).toContain('3 paradas · 5 volumes');
  expect(text).toContain('Sacola 1 · frente · 3 volumes\n2ª · #37 +2');
- expect(text.indexOf('Sacola 1')).toBeLessThan(text.indexOf('Sacola 3'));
+ expect(text.indexOf('Sacola 1')).toBeGreaterThan(text.indexOf('Sacola 3'));
  expect(shareOrder(s,false,false,false)).toContain('1. S3 · #39\n2. S1 · #37 +2\n3. S2 · #38');
  expect(text).not.toContain('Rua Alfa');
  expect(shareOrder(s,true,true)).toContain('Rua Alfa');

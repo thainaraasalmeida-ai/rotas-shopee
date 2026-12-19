@@ -419,6 +419,18 @@ export function groupOfStop(s: Session, stopId: string) {
 
 export const isPending = (st: Stop) => st.packages.some((p) => p.status === 'pending');
 
+export function inProgress(s: Session) {
+  return !!(s.carLoad || s.shift?.departedAt || Object.keys(s.sorted ?? {}).length ||
+    Object.values(s.stops).some(st => st.packages.some(p => p.status !== 'pending' || p.separated)));
+}
+
+export function bulkStart(s: Session) {
+  if (inProgress(s) || s.firstDistrict) return;
+  return Object.keys(s.specials ?? {}).map(id => s.stops[id])
+    .filter(st => st && !s.pinnedLast?.includes(st.id) && !s.exitOfDistrict?.includes(st.id) && !s.skipped.includes(st.id))
+    .sort((a,b) => b.packages.length - a.packages.length)[0];
+}
+
 export function canPrepareBags(s: Session) {
   return s.plan.order.length === 1 || (s.plan.method === 'malha-viaria' && !!s.plan.bagsByRoute && !s.plan.stale);
 }
@@ -493,11 +505,8 @@ export function physicalBag(s: Session, stopId: string, packageId?: string): { i
   if (rec) return { index: rec.bag, colorKey: rec.colorKey, loaded: !!s.carLoad };
   const b = s.carLoad?.find(x => x.stopIds.includes(stopId));
   if (b) return { index: b.index, colorKey: b.colorKey, loaded: true };
-  // As sacolas sao montadas pela sequencia da Shopee (a montagem que a
-  // entregadora segue). Otimizar a ordem das paradas nao pode renumerar as
-  // sacolas: senao a tela manda pegar na sacola errada.
-  const seq = sequenceBag(s, stopId);
-  if (seq) return seq;
+  // Compatibilidade com montagens antigas que seguiam a numeração da Shopee.
+  if (s.montagemOrder && !s.plan.bagsByRoute) return sequenceBag(s, stopId);
   const g = groupOfStop(s, stopId);
   return g ? { index: g.index, colorKey: g.colorKey, special: g.special, loaded: false } : undefined;
 }

@@ -4,7 +4,7 @@ import { effectiveAddress, formatAddress } from '../../domain/address';
 import { colorOf, groupColorKey } from '../../domain/colors';
 import { importedPlan } from '../../optimize/plan';
 import { computeDividerSides, dividerCache, geocodeAll, optimizeRoute, type Progress } from '../../services/pipeline';
-import { groupOfStop, orderedStops, useStore } from '../../store/store';
+import { bulkStart, canPrepareBags, groupOfStop, orderedStops, useStore } from '../../store/store';
 import { fmtMin, MethodBanner } from '../components/common';
 import { MapView, type MapMarker } from '../components/MapView';
 import { StopEditor } from '../components/StopEditor';
@@ -20,6 +20,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
   const [guard, setGuard] = useState(false);
   const [position,setPosition] = useState<GeolocationPosition>();
   const [gpsMessage,setGpsMessage] = useState('');
+  const bulk = bulkStart(s);
   const [picking, setPicking] = useState(!s.start);
   useEffect(() => {
     if (!settings.useGpsStart || !navigator.geolocation) return;
@@ -43,15 +44,23 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
     setLog([]);
     try {
       if (what === 'build') {
-        if (!s.start) throw new Error('Confirme de onde você vai sair.');
+        if (!s.start && !bulk) throw new Error('Confirme de onde você vai sair.');
         if (stops.some(x => !x.geo)) {
-          const r = await geocodeAll(setProgress, ac.signal);
-          if (r.failed) say('warn', `${r.failed} endereço(s) sem localização vão para o fim da rota. Corrija ou marque no mapa quando puder; as sacolas montam mesmo assim.`);
+          try {
+            const r = await geocodeAll(setProgress, ac.signal);
+            if (r.failed) say('warn', `${r.failed} endereço(s) sem localização vão para o fim da rota. Corrija ou marque no mapa quando puder; as sacolas montam mesmo assim.`);
+          } catch(e) {
+            if (!bulk?.geo || located.length < 2 || ac.signal.aborted) throw e;
+            say('warn', 'Confira os endereços sem localização no fim da rota.');
+          }
         }
+        ac.signal.throwIfAborted();
         try { setProgress({ step: 'Buscando a avenida divisora no mapa', done: 0, total: 1 }); say('info', await computeDividerSides(ac.signal)); }
         catch (e) { say('warn', `Não consegui buscar a avenida divisora (${(e as Error).message}). A rota segue sem essa penalidade.`); }
+        ac.signal.throwIfAborted();
+        if (useStore.getState().session?.id !== s.id) return;
         const { plan } = await optimizeRoute(setProgress, ac.signal, s.start);
-        say('ok', `Rota pronta a partir de ${s.start.label}: ${fmtMin(plan.firstSeconds)} até a primeira entrega, ${fmtMin(plan.totalSeconds)} ao volante no total.`);
+        if (s.start) say('ok', `Rota pronta a partir de ${s.start.label}: ${fmtMin(plan.firstSeconds)} até a primeira entrega, ${fmtMin(plan.totalSeconds)} ao volante no total.`);
         onBuilt?.();
       } else if (what === 'geo') {
         const r = await geocodeAll(setProgress, ac.signal);
@@ -78,6 +87,13 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
     }
   };
 
+  useEffect(() => {
+    if (!bulk || s.plan.method !== 'importado' || s.plan.order.length < 2) return;
+    const timer = window.setTimeout(() => { void run('build'); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [s.id]);
+  useEffect(() => () => abort.current?.abort(), []);
+
   const markers: MapMarker[] = useMemo(
     () => {
       const pins: MapMarker[] = stops.filter((x) => x.geo).map((x) => {
@@ -87,7 +103,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
           lat: x.geo!.lat,
           lng: x.geo!.lng,
           color: g ? colorOf(g.colorKey).bg : '#888',
-          text: String(s.plan.order.indexOf(x.id) + 1),
+          text: canPrepareBags(s) ? String(s.plan.order.indexOf(x.id) + 1) : '•',
           dashed: !x.geo!.verified && x.geo!.precision === 'rua',
           popup: `${x.packages.map((p) => p.label).join(' ')} · ${formatAddress(effectiveAddress(x), false)}`,
         };
@@ -103,7 +119,12 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
 
   return (
     <div className="screen">
-      {picking ? <StartPicker onConfirmed={() => setPicking(false)} /> : s.start ? <div className="ss-built">
+      {!canPrepareBags(s) && <div className="box stack">
+        <b>Aguarde a rota antes de separar as sacolas.</b>
+        {bulk && <><span>Primeira entrega automática · {bulk.packages.length} volumes em {formatAddress(effectiveAddress(bulk))}. Depois vêm as entregas próximas.</span>
+          {!s.start && <button className="ss-btn go" disabled={!!progress} onClick={() => run('build')}>Calcular a partir dessa entrega</button>}</>}
+      </div>}
+      {picking && !progress ? <StartPicker onConfirmed={() => setPicking(false)} /> : s.start ? <div className="ss-built">
         <div className="ss-start-line"><b>Saída:</b> {s.start.label} <button className="ss-linkbtn" onClick={() => setPicking(true)}>Trocar</button></div>
         {(() => {
           const count = new Map<string, { label: string; value: string; n: number }>();
@@ -136,7 +157,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
       </div>}
 
       <div className="stack">
-        {!s.start ? <div className="ss-warnline">Próximo passo: confirme acima de onde vai sair. Depois toque em “Calcular rota e montar sacolas”.</div> : null}
+        {!s.start && !bulk && !canPrepareBags(s) ? <div className="ss-warnline">Próximo passo: confirme acima de onde vai sair. Depois toque em “Calcular rota e montar sacolas”.</div> : null}
         <details className="ss-more"><summary>Opções avançadas</summary>
           <button className="btn" disabled={!!progress} onClick={() => run('geo')}>Localizar endereços no mapa {missing.length ? `(${missing.length} faltando)` : '✔'}</button>
           <button className="btn" disabled={!!progress || located.length < 2} onClick={() => (fixedOrder ? setGuard(true) : run('opt'))}>Recalcular sem ponto de saída</button>
@@ -173,7 +194,7 @@ export function RouteScreen({ onBuilt }: { onBuilt?: () => void } = {}) {
         </button>
       </details>
 
-      {markers.length ? <MapView markers={markers} path={path} divider={divider} onMarkerClick={id => {if (id !== 'gps') setEditing(id);}} /> : <div className="muted">O mapa aparece depois de localizar os endereços.</div>}
+      {markers.length ? <MapView markers={markers} path={canPrepareBags(s) ? path : []} divider={divider} onMarkerClick={id => {if (id !== 'gps') setEditing(id);}} /> : <div className="muted">O mapa aparece depois de localizar os endereços.</div>}
       {settings.useGpsStart && <div className="small muted">{gpsMessage || (position ? `GPS atualizado às ${new Date(position.timestamp).toLocaleTimeString('pt-BR')} · precisão ±${Math.round(position.coords.accuracy)} m` : 'Aguardando posição do iPhone…')}</div>}
       <div className="muted small">Marcador tracejado = localizado só pela rua. Toque para corrigir ou marcar a posição exata.</div>
 

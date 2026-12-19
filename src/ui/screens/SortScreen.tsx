@@ -5,7 +5,7 @@ import { effectiveAddress, formatAddress } from '../../domain/address';
 import { colorOf } from '../../domain/colors';
 import type { Group, Stop } from '../../domain/types';
 import { checkIntegrity } from '../../optimize/special';
-import { canPrepareBags, collectionSuggestions, useStore } from '../../store/store';
+import { pendingVisits, physicalBag, canPrepareBags, collectionSuggestions, useStore } from '../../store/store';
 import { Chips, MethodBanner, Modal } from '../components/common';
 import { CarLoading } from '../components/CarLoading';
 import { ScanSort } from '../components/ScanSort';
@@ -15,7 +15,14 @@ export function SortScreen() {
   const session=useStore(s=>s.session)!;
   const [mode,setMode]=useState<'car'|'scan'>('car');
   const ready = canPrepareBags(session);
-  return <div className="screen loading-screen"><h2>Carregar o carro</h2>{ready&&<ShareOrder s={session}/>}
+  return <div className="screen loading-screen"><h2>Carregar o carro</h2>{ready && <>
+    <div className="box stack"><b>Próximas entregas na ordem da rota</b>
+      {pendingVisits(session).slice(0,4).map((id,i) => {
+        const st=session.stops[id], a=effectiveAddress(st);
+        return <span key={id}>{i+1}ª · Sacola {physicalBag(session,id)?.index} · {a.street}, {a.number} · {st.packages.filter(p=>p.status==='pending').length} vol.</span>;
+      })}
+      {Object.values(session.stops).some(st=>!st.geo || st.geo.precision==='rua') && <a className="ss-warnline" href="#rota">Confira endereços sem localização exata em Rota antes de carregar.</a>}
+    </div><ShareOrder s={session}/></>}
     <div className="load-switch"><button aria-pressed={mode==='car'} onClick={()=>setMode('car')}>Por sacola</button>
       <button aria-pressed={mode==='scan'} onClick={()=>setMode('scan')}>Ler etiqueta</button></div>
     {mode==='scan' ? <ScanSort/> : ready ? <>{!session.shift?.departedAt && <FastLoad s={session}/>}<CarLoading session={session}/><details className="ss-more" style={{marginTop:12}}><summary>Buscar pacote e pontos de coleta</summary><BagsList/></details></> : <div className="stack">

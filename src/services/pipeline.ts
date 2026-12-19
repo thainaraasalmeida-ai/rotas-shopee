@@ -1,7 +1,7 @@
 import { addressKey, effectiveAddress, normalizeStreet } from '../domain/address';
 import type { GeoPoint, RoutePlan, Stop } from '../domain/types';
 import { optimizedPlan, type PlanOptions } from '../optimize/plan';
-import { isPending, orderedStops, useStore } from '../store/store';
+import { bulkStart, inProgress, isPending, orderedStops, useStore } from '../store/store';
 import { fetchDivider, sideOf } from './divider';
 import { nominatim } from './geocoding/nominatim';
 import type { GeocodingProvider } from './geocoding/types';
@@ -122,7 +122,9 @@ export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: 
     matrix = { ...matrix, durations: matrix.durations.slice(0, si).map((r) => r.slice(0, si)) };
   }
   onProgress({ step: 'Otimizando a sequência de todas as paradas', done: 0, total: 1 });
-  const plan = await runInWorker(stops, located, matrix, { groupCount: settings.groupCount, importedOrder: session.importedOrder, fromStart, fromStartMeters, firstDistrict: nearby ? undefined : session.firstDistrict, first, last:session.pinnedLast, exclude: Object.keys(session.specials ?? {}) });
+  const bulk = !first && !nearby ? bulkStart(session) : undefined;
+  if (bulk && !bulk.geo) throw new Error('Localize o endereço de maior volume no mapa antes de montar as sacolas.');
+  const plan = await runInWorker(stops, located, matrix, { bulkStart: bulk?.id, groupCount: settings.groupCount, importedOrder: session.importedOrder, fromStart, fromStartMeters, firstDistrict: nearby ? undefined : session.firstDistrict, first, last:session.pinnedLast, exclude: Object.keys(session.specials ?? {}) });
   signal?.throwIfAborted();
   const latest = useStore.getState().session;
   if (latest !== session || useStore.getState().settings !== settings) throw new Error('A rota mudou durante o cálculo. Recalcule as pendências.');
@@ -148,7 +150,7 @@ export async function optimizeRoute(onProgress: (p: Progress) => void, signal?: 
   }
   const completed = all.filter(stop => !isPending(stop));
   plan.order = [...completed.map(stop => stop.id), ...plan.order];
-  if (session.carLoad || (nearby && session.plan.groups.length)) {
+  if (inProgress(session) || (nearby && session.plan.groups.length)) {
     plan.groups = session.plan.groups;
   }
   if (!apply) { onProgress({ step: 'Prévia pronta', done: 1, total: 1 }); return { plan }; }

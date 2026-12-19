@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useStore } from './store/store';
+import { canPrepareBags, inProgress, useStore } from './store/store';
 import './ui/shosho/shosho.css';
 import { storageAvailable } from './store/persistence';
 import { DeliveryScreen } from './ui/screens/DeliveryScreen';
@@ -75,7 +75,8 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const active: Tab = !session && tab !== 'importar' ? 'importar' : tab;
+  const active: Tab = !session && tab !== 'importar' ? 'importar' :
+    session && !canPrepareBags(session) && !inProgress(session) && ['entregar','perto','ler','separar'].includes(tab) ? 'rota' : tab;
 
   return (
     <div className="app">

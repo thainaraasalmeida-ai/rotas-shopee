@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { effectiveAddress } from '../../domain/address';
-import { pendingVisits, physicalBag, type Session } from '../../store/store';
+import { canPrepareBags, inProgress, pendingVisits, physicalBag, type Session } from '../../store/store';
 
 export function shareOrder(s:Session, full=false, addresses=false, byBag=true) {
   const ids=full?s.plan.order:pendingVisits(s);
@@ -36,7 +36,7 @@ export function shareOrder(s:Session, full=false, addresses=false, byBag=true) {
     return (i+1)+'. '+line+(addresses?' — '+[a.street,a.number,a.district].filter(Boolean).join(', '):'');
   });
   if(byBag){
-    const blocks=[...bags].sort(([a],[b])=>(a||Infinity)-(b||Infinity)).map(([n,b])=>{
+    const blocks=[...bags].map(([n,b])=>{
       const place=b.special||n>=7?'porta-malas':n>=3?'banco de trás':'frente';
       return [(n?'Sacola '+n+(b.special?' especial':'')+' · '+place:'Conferir sacola')+' · '+b.count+(b.count===1?' volume':' volumes'),...b.lines].join('\n');
     });
@@ -51,6 +51,7 @@ export function ShareOrder({s}:{s:Session}){
   const [addresses,setAddresses]=useState(false);
   const [msg,setMsg]=useState('');
   const [byBag,setByBag]=useState(true);
+  if (!canPrepareBags(s) && !inProgress(s)) return null;
   const text=shareOrder(s,full,addresses,byBag);
   const copy=async()=>{
     try{await navigator.clipboard.writeText(text);setMsg('Copiado. Cole na conversa do WhatsApp.');}
