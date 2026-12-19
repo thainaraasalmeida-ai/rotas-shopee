@@ -128,6 +128,9 @@ export function DeliveryScreen() {
   const group = groupOfStop(session, cur.id);
   const addr = effectiveAddress(cur);
   const waze = wazeLink(cur);
+  const loop = session.plan.walkLoop;
+  const walking = loop?.ids.includes(cur.id);
+  const onFoot = loop?.ids.filter(id=>isPending(session.stops[id])) ?? [];
   const pos = session.plan.order.indexOf(cur.id) + 1;
   const nearby=around(cur,Object.values(session.stops));
   const bagsFor=(st:Stop)=>[...new Set(st.packages.filter(p=>p.status==='pending').map(p=>physicalBag(session,st.id,p.id)?.index??'?'))].join(', ');
@@ -173,6 +176,11 @@ export function DeliveryScreen() {
           <span className="ss-count">{cur.packages.length} pacote{cur.packages.length > 1 ? 's' : ''}</span>
         </div>
         <div className="ss-street">{street(cur)}</div>
+        {loop && (walking || cur.id===loop.base) && onFoot.length>0 && <div className="box">
+          <b>{walking ? 'Trecho a pé' : 'Depois desta entrega, confira se dá para ir a pé'}</b>
+          {onFoot.map(id=><div key={id}>Nº {effectiveAddress(session.stops[id]).number} · Sacola {bagsFor(session.stops[id])} · {session.stops[id].packages.filter(p=>p.status==='pending').map(shortLabel).join(' ')}</div>)}
+          Volte ao carro no nº {effectiveAddress(session.stops[loop.base]).number} antes de seguir descendo. Confira a travessia no local.
+        </div>}
         <div className="ss-hood">{[addr.district, addr.city].filter(Boolean).join(' · ')}{isCollection ? ' · ponto de coleta' : ''}</div>
         <div className="ss-pk">
           {cur.packages.map((p) => (
@@ -218,7 +226,8 @@ export function DeliveryScreen() {
 
       {/* 3) controles */}
       <div className="ss-actions">
-        <a className="ss-btn nav" href={waze.url} target="_blank" rel="noopener noreferrer">Navegar no Waze</a>
+        {walking ? <a className="ss-btn nav" href={googleMapsLink(cur,'walking')} target="_blank" rel="noopener noreferrer">Ver caminho a pé</a> :
+          <a className="ss-btn nav" href={waze.url} target="_blank" rel="noopener noreferrer">Navegar no Waze</a>}
         <LabelCheck key={cur.id} current={cur} stops={all} onMatch={id => { setMismatchAt(undefined); setSelected(x => x.includes(id) ? x : [...x, id]); }} onMismatch={() => { setMismatchAt(cur.id); }} />
         {mismatchAt === cur.id && <div className="ss-warnline">Leia a etiqueta correta ou toque no número do pacote desta parada.</div>}
         <div className="ss-row2">
@@ -248,7 +257,7 @@ export function DeliveryScreen() {
           </div>
         </div>
         <div className="ss-links">
-          <a href={googleMapsLink(cur)} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
+          <a href={googleMapsLink(cur, walking ? 'walking' : 'driving')} target="_blank" rel="noopener noreferrer">Abrir no Google Maps</a>
           <button disabled={pos <= 1} onClick={() => goTo(session.plan.order[pos - 2])}>← Voltar à parada anterior</button>
           <button disabled={doneHere} onClick={() => { const pinned = !session.pinnedLast?.includes(cur.id); store.pinLast(cur.id, pinned); if (pinned) advance(cur.id, true); }}>{session.pinnedLast?.includes(cur.id) ? 'Tirar do final' : 'Deixar esta parada para o final'}</button>
           <button onClick={() => setEditing(cur.id)}>Corrigir endereço ou localização</button>

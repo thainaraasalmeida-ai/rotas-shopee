@@ -1,3 +1,4 @@
+import { descentNumber, descentOrder } from './descent';
 import { haversineMeters } from '../services/routing/haversine';
 import { effectiveAddress, normalizeStreet, streetKey } from '../domain/address';
 import { groupColorKey } from '../domain/colors';
@@ -65,13 +66,25 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
     }
   }
   const anchor = opts.bulkStart ? idxOf.get(opts.bulkStart) : undefined;
+  const numbers = located.map(descentNumber);
   const prefix: number[] = [];
+  const walking: number[] = [];
   if (anchor !== undefined) {
     prefix.push(anchor);
     const origin = located[anchor];
+    if (numbers[anchor]) {
+      // Conferir o trajeto a pé no local. A distância é apenas em linha reta.
+      located.forEach((st,i) => {
+        if (numbers[i] <= numbers[anchor] || opts.last?.includes(st.id) || opts.exclude?.includes(st.id)) return;
+        if (side[i] && side[anchor] && side[i] !== side[anchor]) return;
+        if ([origin,st].some(x => !x.geo!.verified && ['rua','aproximado'].includes(x.geo!.precision))) return;
+        if (haversineMeters(origin.geo!,st.geo!) <= 100) walking.push(i);
+      });
+      walking.sort((a,b) => numbers[b]-numbers[a]);
+    }
     const neighbors = located.map((_, i) => i).filter(i => {
       const st = located[i];
-      if (i === anchor || opts.last?.includes(st.id)) return false;
+      if (i === anchor || walking.includes(i) || opts.last?.includes(st.id)) return false;
       if (side[i] && side[anchor] && side[i] !== side[anchor]) return false;
       const direct = haversineMeters(origin.geo!, st.geo!);
       return direct <= 250 && matrix.durations[anchor][i] <= 150 &&
@@ -92,7 +105,7 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
       prefix.push(...seq.order.map(i => ids[i]));
     }
   }
-  const tail = located.map((_, i) => i).filter(i => !prefix.includes(i));
+  const tail = located.map((_, i) => i).filter(i => !prefix.includes(i) && !walking.includes(i));
   const from = prefix[prefix.length - 1];
   const rest = !prefix.length ? solveArea(located, matrix, opts, seeds) : solveArea(
     tail.map(i => located[i]),
@@ -100,9 +113,21 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
       distances: matrix.distances && tail.map(i => tail.map(j => matrix.distances![i][j])) },
     { ...opts, fromStart: tail.map(i => matrix.durations[from][i]),
       fromStartMeters: matrix.distances && tail.map(i => matrix.distances![from][i]) }, []);
-  const orderIdx = [...prefix, ...rest.orderIdx.map(i => tail[i])];
+  const proposed = [...prefix, ...rest.orderIdx.map(i => tail[i])];
+  const fixed = anchor !== undefined || (opts.first && opts.first === located[proposed[0]]?.id) ? 1 : 0;
+  const movable = proposed.slice(fixed).filter(i => !opts.last?.includes(located[i].id));
+  const directed = descentOrder(movable, numbers, matrix.durations,
+    fixed ? matrix.durations[proposed[0]] : opts.fromStart);
+  const changed = directed !== movable;
+  const driving = changed ? [...proposed.slice(0,fixed), ...directed,
+    ...proposed.slice(fixed).filter(i => opts.last?.includes(located[i].id))] : proposed;
+  const orderIdx = [...driving];
+  if (walking.length) orderIdx.splice(1,0,...walking);
+  const legs = Object.fromEntries(driving.map((i,k) => [located[i].id,
+    k ? matrix.durations[driving[k-1]][i] : opts.fromStart?.[i] ?? 0]));
+  for (const i of walking) legs[located[i].id] = 0;
   const { areas, region } = rest;
-  if (prefix.length) region.checks = []; // Comparações parciais não representam a rota inteira.
+  if (prefix.length || changed) region.checks = []; // Comparações parciais não representam a rota inteira.
   const orderedLocated = orderIdx.map((i) => located[i]);
   const unlocated = stops.filter((s) => !idxOf.has(s.id));
   const order = [...orderedLocated.map((s) => s.id), ...unlocated.map((s) => s.id)];
@@ -128,12 +153,14 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
     notes.push(`Início automático em ${a.street}, ${a.number} · ${located[anchor].packages.length} volumes. Depois, ${prefix.length-1} parada(s) próximas em até 250 m em linha reta, com acesso de até 600 m e 2 min 30 s de carro.`);
     if (!opts.fromStart) notes.push('O tempo começa na primeira entrega. O deslocamento até lá ficou fora da estimativa.');
   }
+  if (numbers.some(Boolean)) notes.push('Avenida Japão · Cariru · descida do maior para o menor. Confira a sinalização.');
+  if (walking.length) notes.push('A ida e volta a pé não entra no tempo ao volante. Confira a travessia e o acesso no local.');
   if (matrix.method === 'malha-viaria') {
     notes.push(`Sequência calculada com matriz de tempos de carro pela malha viária (${matrix.provider}), que respeita mão única e conversões cadastradas no OpenStreetMap.`);
   } else {
     notes.push('ATENÇÃO: sem acesso ao serviço de rotas, foi usada estimativa em linha reta. Esta ordem é APROXIMADA e não considera sentido das vias.');
   }
-  if (areas && areas.after < areas.before) notes.push(`Antes do ajuste de saída dos bairros, os retornos a trechos próximos passaram de ${areas.before} para ${areas.after}. Variação estimada de ${Math.round(areas.delta)} s de carro.`);
+  if (!changed && areas && areas.after < areas.before) notes.push(`Antes do ajuste de saída dos bairros, os retornos a trechos próximos passaram de ${areas.before} para ${areas.after}. Variação estimada de ${Math.round(areas.delta)} s de carro.`);
   if (side.includes(1) && side.includes(-1)) {
     const knownSides = orderedLocated.map(stop => stop.dividerSide).filter(Boolean);
     const changes = knownSides.slice(1).filter((value, index) => value !== knownSides[index]).length;
@@ -157,10 +184,11 @@ export function optimizedPlan(stops: Stop[], located: Stop[], matrix: TravelMatr
     order,
     groups,
     createdAt: Date.now(),
-    totalSeconds: travelTime(orderIdx, matrix.durations, opts.fromStart),
+    walkLoop: walking.length && anchor !== undefined ? {base:located[anchor].id, ids:walking.map(i=>located[i].id)} : undefined,
+    totalSeconds: travelTime(driving, matrix.durations, opts.fromStart),
     regionChecks: region.checks,
     firstSeconds: opts.fromStart && orderIdx.length ? opts.fromStart[orderIdx[0]] : undefined,
-    legSeconds: Object.fromEntries(orderIdx.map((i, k) => [located[i].id, k === 0 ? (opts.fromStart?.[i] ?? 0) : matrix.durations[orderIdx[k - 1]][i]])),
+    legSeconds: legs,
     importedSeconds,
     notes,
   };

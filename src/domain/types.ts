@@ -89,6 +89,7 @@ export interface RoutePlan {
   method: RouteMethod;
   /** A divisão física foi feita sobre a sequência de carro calculada. */
   bagsByRoute?: boolean;
+  walkLoop?: { base: string; ids: string[] };
   /** Ordem global das paradas. Os grupos são fatias contíguas desta ordem. */
   order: string[];
   groups: Group[];

@@ -53,6 +53,11 @@ export function CarLoading({ session: s }: { session: Session }) {
         <span className="pk">{first.packages.map(tag).join(' ')}</span>
         <div className="door"><span className="ss-sw" style={{ ['--bc' as string]: fc.bg }} />{cargoPosition(firstBag.group.index, !!firstBag.group.special)} · Sacola {firstBag.group.index} · {fc.name}</div>
       </div>
+      {s.plan.walkLoop && <div className="box">
+        <b>Avenida Japão · sugestão a pé após o nº {effectiveAddress(s.stops[s.plan.walkLoop.base]).number}</b>
+        <div>{s.plan.walkLoop.ids.map(id=>effectiveAddress(s.stops[id]).number).join(' → ')} → voltar ao carro e seguir descendo.</div>
+        Confira o acesso no local. Tempo a pé fora da estimativa.
+      </div>}
       <div className="ss-check">
         <span className="ss-ok">✔ Sequência pelas ruas (mão única, conversões e travessias){s.plan.totalSeconds ? ` · ~${Math.round(s.plan.totalSeconds / 60)} min ao volante` : ''}</span>
         <span className={integ.ok ? 'ss-ok' : 'ss-no'}>{integ.ok ? `✔ ${totalPk} pacotes pendentes, cada um em uma sacola só` : '✖ Há pacote em duas sacolas ou sem sacola — confira antes de carregar'}</span>

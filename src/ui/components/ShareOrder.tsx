@@ -20,7 +20,8 @@ export function shareOrder(s:Session, full=false, addresses=false, byBag=true) {
       list.push(p.extra?(aliases.has(p.id)?'adicional '+aliases.get(p.id):''):p.number!=null?'#'+p.number:'sem nº');
       groups.set(key,list);
     }
-    const suffix=addresses?' — '+[a.street,a.number,a.district].filter(Boolean).join(', '):'';
+    const foot=s.plan.walkLoop?.ids.includes(id)?' · a pé':'';
+    const suffix=foot+(addresses?' — '+[a.street,a.number,a.district].filter(Boolean).join(', '):'');
     const line=[...groups].map(([key,labels])=>{
       const extra=labels.filter(l=>!l).length;
       const marks=[...labels.filter(Boolean),...(extra?['+'+extra]:[])].join(' ');
@@ -33,7 +34,7 @@ export function shareOrder(s:Session, full=false, addresses=false, byBag=true) {
       bags.set(n,entry);
       return key+' · '+marks;
     }).join(' / ');
-    return (i+1)+'. '+line+(addresses?' — '+[a.street,a.number,a.district].filter(Boolean).join(', '):'');
+    return (i+1)+'. '+line+suffix;
   });
   if(byBag){
     const blocks=[...bags].map(([n,b])=>{
